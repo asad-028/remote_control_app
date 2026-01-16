@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Remote Control</string>
+    <string name="accessibility_service_description">This service enables remote touch control of your device. Please enable it in Accessibility settings to allow remote control functionality.</string>
+</resources>
+

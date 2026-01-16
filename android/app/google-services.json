@@ -1,0 +1,49 @@
+{
+  "project_info": {
+    "project_number": "1009402727270",
+    "firebase_url": "https://loan-app-cb49c-default-rtdb.firebaseio.com",
+    "project_id": "loan-app-cb49c",
+    "storage_bucket": "loan-app-cb49c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1009402727270:android:db68d2ce8beedb2aefd6a7",
+        "android_client_info": {
+          "package_name": "com.example.loan_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCEpBb-L1oWrY-bebOWtFNdvK0jumpXgPk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1009402727270:android:b85c894f59050404efd6a7",
+        "android_client_info": {
+          "package_name": "com.example.remote_control"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCEpBb-L1oWrY-bebOWtFNdvK0jumpXgPk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

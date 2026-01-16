@@ -1,0 +1,488 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'firebase_signaling_service.dart';
+
+class WebRTCService {
+  RTCPeerConnection? _peerConnection;
+  MediaStream? _localStream;
+  RTCDataChannel? _dataChannel;
+  final Function(MediaStream)? onRemoteStream;
+  final Function(RTCIceCandidate)? onIceCandidate;
+  final Function(Map<String, dynamic>)? onControlEvent;
+  String? _connectionId;
+  StreamSubscription? _signalingSubscription;
+  Timer? _pollingTimer;
+  bool _isHost = false;
+  
+  WebRTCService({
+    this.onRemoteStream,
+    this.onIceCandidate,
+    this.onControlEvent,
+    this.onConnectionStateChange,
+  });
+
+  final Function(RTCPeerConnectionState)? onConnectionStateChange;
+  
+  void setConnectionId(String connectionId, {bool isHost = false}) {
+    _connectionId = connectionId;
+    _isHost = isHost;
+    print('[WebRTC] Setting connection ID: $connectionId, isHost: $isHost');
+    
+    // Initialize connection (won't overwrite if it exists)
+    FirebaseSignalingService.initializeConnection(connectionId).then((_) {
+      print('[WebRTC] Connection initialized, starting to listen for signaling events');
+      
+      // Listen for signaling events
+      _signalingSubscription?.cancel();
+      _signalingSubscription = FirebaseSignalingService.listen(connectionId).listen((event) {
+        print('[WebRTC] Received signaling event: ${event['type']}');
+        _handleSignalingEvent(event);
+      }, onError: (error) {
+        print('[WebRTC] Error in signaling stream: $error');
+      });
+    }).catchError((e) {
+      print('[WebRTC] Error initializing connection: $e');
+    });
+  }
+  
+  void _handleSignalingEvent(Map<String, dynamic> event) {
+    final type = event['type'] as String;
+    final data = event['data'];
+    
+    print('[WebRTC] Signaling event received: type=$type, isHost=$_isHost');
+    
+    if (type == 'offer' && !_isHost) {
+      // Viewer received offer
+      print('[WebRTC] Viewer: Received offer from host');
+      if (data is Map<String, dynamic>) {
+        _handleRemoteOffer(data);
+      } else {
+        print('[WebRTC] Viewer: Offer data is not a Map: ${data.runtimeType}');
+      }
+    } else if (type == 'answer' && _isHost) {
+      // Host received answer
+      print('[WebRTC] Host: Received answer from viewer');
+      if (data is Map<String, dynamic>) {
+        _handleRemoteAnswer(data);
+      } else {
+        print('[WebRTC] Host: Answer data is not a Map: ${data.runtimeType}');
+      }
+    } else if (type == 'ice') {
+      // Received ICE candidate - always a Map from Firebase
+      print('[WebRTC] Received ICE candidate');
+      if (data is Map<String, dynamic>) {
+        _handleRemoteIceCandidate(data);
+      } else {
+        print('[WebRTC] ICE candidate data is not a Map: ${data.runtimeType}');
+      }
+    } else {
+      print('[WebRTC] Unhandled signaling event: type=$type, isHost=$_isHost');
+    }
+  }
+  
+  Future<void> _handleRemoteOffer(Map<String, dynamic> offerData) async {
+    if (_peerConnection == null) {
+      print('[WebRTC] Viewer: Cannot handle offer - peer connection is null');
+      return;
+    }
+    
+    try {
+      print('[WebRTC] Viewer: Processing offer...');
+      final offer = RTCSessionDescription(
+        offerData['sdp'] as String,
+        offerData['type'] as String,
+      );
+      print('[WebRTC] Viewer: Setting remote description (offer)');
+      await _peerConnection!.setRemoteDescription(offer);
+      
+      // Create and send answer
+      print('[WebRTC] Viewer: Creating answer...');
+      final answer = await _peerConnection!.createAnswer();
+      print('[WebRTC] Viewer: Setting local description (answer)');
+      await _peerConnection!.setLocalDescription(answer);
+      
+      if (_connectionId != null) {
+        print('[WebRTC] Viewer: Storing answer in Firebase');
+        await FirebaseSignalingService.storeAnswer(_connectionId!, answer);
+        print('[WebRTC] Viewer: Answer stored successfully');
+      } else {
+        print('[WebRTC] Viewer: Connection ID is null, cannot store answer');
+      }
+    } catch (e, stackTrace) {
+      print('[WebRTC] Viewer: Error handling remote offer: $e');
+      print('[WebRTC] Viewer: Stack trace: $stackTrace');
+    }
+  }
+  
+  Future<void> _handleRemoteAnswer(Map<String, dynamic> answerData) async {
+    if (_peerConnection == null) {
+      print('[WebRTC] Host: Cannot handle answer - peer connection is null');
+      return;
+    }
+    
+    try {
+      print('[WebRTC] Host: Processing answer...');
+      final answer = RTCSessionDescription(
+        answerData['sdp'] as String,
+        answerData['type'] as String,
+      );
+      print('[WebRTC] Host: Setting remote description (answer)');
+      await _peerConnection!.setRemoteDescription(answer);
+      print('[WebRTC] Host: Answer processed successfully');
+    } catch (e, stackTrace) {
+      print('[WebRTC] Host: Error handling remote answer: $e');
+      print('[WebRTC] Host: Stack trace: $stackTrace');
+    }
+  }
+  
+  Future<void> _handleRemoteIceCandidate(Map<String, dynamic> candidateData) async {
+    if (_peerConnection == null) {
+      print('[WebRTC] Cannot handle ICE candidate - peer connection is null');
+      return;
+    }
+    
+    try {
+      final candidate = RTCIceCandidate(
+        candidateData['candidate'] as String,
+        candidateData['sdpMid'] as String?,
+        candidateData['sdpMLineIndex'] as int?,
+      );
+      await _peerConnection!.addCandidate(candidate);
+      print('[WebRTC] ICE candidate added successfully');
+    } catch (e, stackTrace) {
+      print('[WebRTC] Error handling remote ICE candidate: $e');
+      print('[WebRTC] Stack trace: $stackTrace');
+    }
+  }
+
+  Future<void> initialize() async {
+    final configuration = {
+      'iceServers': [
+        {'urls': 'stun:stun.l.google.com:19302'},
+        {'urls': 'stun:stun1.l.google.com:19302'},
+      ],
+    };
+
+    _peerConnection = await createPeerConnection(configuration);
+
+    _peerConnection!.onIceCandidate = (RTCIceCandidate candidate) {
+      print('[WebRTC] ICE candidate generated: ${candidate.candidate?.substring(0, candidate.candidate!.length > 50 ? 50 : candidate.candidate!.length)}... (isHost: $_isHost)');
+      onIceCandidate?.call(candidate);
+      
+      // Automatically send ICE candidate through signaling
+      if (_connectionId != null) {
+        FirebaseSignalingService.addIceCandidate(_connectionId!, candidate).catchError((e) {
+          print('[WebRTC] Error storing ICE candidate: $e');
+        });
+      } else {
+        print('[WebRTC] Connection ID is null, cannot store ICE candidate');
+      }
+    };
+
+    _peerConnection!.onTrack = (RTCTrackEvent event) {
+      print('[WebRTC] onTrack event received: track=${event.track?.kind}, streams=${event.streams.length} (isHost: $_isHost)');
+      if (event.streams.isNotEmpty) {
+        final stream = event.streams[0];
+        print('[WebRTC] Calling onRemoteStream with stream: ${stream.id}, tracks: ${stream.getTracks().length}');
+        onRemoteStream?.call(stream);
+      } else if (event.track != null) {
+        print('[WebRTC] Track exists but no streams in event.streams - this is unusual');
+      } else {
+        print('[WebRTC] onTrack event has no track and no streams');
+      }
+    };
+
+    _peerConnection!.onConnectionState = (RTCPeerConnectionState state) {
+      print('[WebRTC] Connection state changed: $state (isHost: $_isHost)');
+      onConnectionStateChange?.call(state);
+      if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+        print('[WebRTC] Connection failed!');
+      } else if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
+        print('[WebRTC] Connection established!');
+      } else if (state == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {
+        print('[WebRTC] Connection disconnected!');
+      }
+    };
+    
+    _peerConnection!.onIceConnectionState = (RTCIceConnectionState state) {
+      print('[WebRTC] ICE connection state: $state (isHost: $_isHost)');
+    };
+    
+    _peerConnection!.onIceGatheringState = (RTCIceGatheringState state) {
+      print('[WebRTC] ICE gathering state: $state (isHost: $_isHost)');
+    };
+
+    // Set up data channel for remote control (when received from peer)
+    _peerConnection!.onDataChannel = (RTCDataChannel channel) {
+      print('Data channel received: ${channel.label}, state: ${channel.state}');
+      _dataChannel = channel;
+      _dataChannel!.onDataChannelState = (RTCDataChannelState state) {
+        print('Data channel state changed: $state');
+        if (state == RTCDataChannelState.RTCDataChannelOpen) {
+          print('Data channel is now open!');
+        }
+      };
+      _dataChannel!.onMessage = (RTCDataChannelMessage message) {
+        try {
+          final data = jsonDecode(message.text);
+          onControlEvent?.call(data as Map<String, dynamic>);
+        } catch (e) {
+          print('Error parsing control event: $e');
+        }
+      };
+    };
+  }
+
+  Future<void> createDataChannel(String label) async {
+    if (_peerConnection == null) return;
+
+    final dataChannelDict = RTCDataChannelInit();
+    _dataChannel = await _peerConnection!.createDataChannel(label, dataChannelDict);
+    
+    // Wait for data channel to open
+    _dataChannel!.onDataChannelState = (RTCDataChannelState state) {
+      print('Data channel state: $state');
+    };
+    
+    _dataChannel!.onMessage = (RTCDataChannelMessage message) {
+      try {
+        final data = jsonDecode(message.text);
+        onControlEvent?.call(data as Map<String, dynamic>);
+      } catch (e) {
+        print('Error parsing control event: $e');
+      }
+    };
+    
+    // Wait a bit for the channel to initialize
+    await Future.delayed(const Duration(milliseconds: 500));
+  }
+
+  Future<void> sendControlEvent(Map<String, dynamic> event) async {
+    if (_dataChannel == null) {
+      return;
+    }
+    
+    // Check if channel is open, if not wait a bit
+    if (_dataChannel!.state != RTCDataChannelState.RTCDataChannelOpen) {
+      // Wait for channel to open (max 2 seconds)
+      int attempts = 0;
+      while (_dataChannel!.state != RTCDataChannelState.RTCDataChannelOpen && attempts < 20) {
+        await Future.delayed(const Duration(milliseconds: 100));
+        attempts++;
+      }
+      
+      if (_dataChannel!.state != RTCDataChannelState.RTCDataChannelOpen) {
+        return; // Channel not ready, silently fail
+      }
+    }
+
+    try {
+      final message = jsonEncode(event);
+      _dataChannel!.send(RTCDataChannelMessage(message));
+    } catch (e) {
+      // Silently fail - channel might be closing
+    }
+  }
+
+  Future<MediaStream> startScreenCapture() async {
+    try {
+      MediaStream stream;
+      
+      if (kIsWeb) {
+        // Web platform - use getDisplayMedia
+        stream = await navigator.mediaDevices.getDisplayMedia({
+          'video': {
+            'mandatory': {
+              'source': 'screen',
+            },
+          },
+          'audio': false,
+        });
+      } else if (Platform.isAndroid || Platform.isIOS) {
+        // Mobile platform - flutter_webrtc supports getDisplayMedia on native
+        // This will trigger the native screen capture UI
+        // On Android: Uses MediaProjection API
+        // On iOS: Uses ReplayKit
+        
+        // CRITICAL: For Android 16+, the foreground service MUST be running
+        // when MediaProjection.start() is called (which happens in startCapture).
+        // We start the service BEFORE getDisplayMedia so it's ready when needed.
+        if (Platform.isAndroid) {
+          try {
+            const platform = MethodChannel('com.example.remote_control/screen_capture');
+            await platform.invokeMethod('startForegroundService');
+            print('[WebRTC] Foreground service start requested');
+            // Give the service time to fully start and call startForeground()
+            // This is critical for Android 16+ where MediaProjection.start() requires
+            // the service to already be in foreground state
+            await Future.delayed(const Duration(milliseconds: 300));
+            print('[WebRTC] Foreground service should be ready now');
+          } catch (e) {
+            print('[WebRTC] ERROR: Could not start foreground service: $e');
+            // On Android 16+, this will cause MediaProjection.start() to fail
+            // So we should throw an error rather than continuing
+            throw Exception(
+              'Failed to start foreground service required for screen sharing. '
+              'Please try again or restart the app.\nError: $e'
+            );
+          }
+        }
+        
+        try {
+          // Request screen capture permission (this triggers MediaProjection dialog)
+          // The service is already running, which is required for Android 16+
+          stream = await navigator.mediaDevices.getDisplayMedia({
+            'video': {
+              'source': 'screen',
+            },
+            'audio': false,
+          });
+          
+          // Check if stream is valid and has video tracks
+          if (stream == null) {
+            throw Exception('Screen capture was cancelled');
+          }
+          
+          // Minimal wait for tracks to be added
+          await Future.delayed(const Duration(milliseconds: 100));
+          
+          if (stream.getVideoTracks().isEmpty) {
+            await stream.dispose();
+            throw Exception('Screen capture was cancelled or no video track available');
+          }
+        } catch (e) {
+          // If getDisplayMedia fails, stop the service we started
+          if (Platform.isAndroid) {
+            try {
+              const platform = MethodChannel('com.example.remote_control/screen_capture');
+              await platform.invokeMethod('stopForegroundService');
+            } catch (_) {
+              // Ignore errors stopping service
+            }
+          }
+          
+          // If getDisplayMedia fails, provide helpful error
+          final errorMessage = e.toString();
+          if (errorMessage.contains('cancelled') || errorMessage.contains('cancel')) {
+            throw Exception('Screen capture was cancelled. Please try again.');
+          }
+          throw Exception(
+            'Screen capture failed. Please ensure:\n'
+            '1. Screen recording permission is granted\n'
+            '2. Select "Entire screen" or a specific window\n'
+            '3. The app has proper permissions in device settings\n'
+            'Error: $e'
+          );
+        }
+      } else {
+        // Desktop platforms (Windows, macOS, Linux)
+        stream = await navigator.mediaDevices.getDisplayMedia({
+          'video': {
+            'mandatory': {
+              'source': 'screen',
+            },
+          },
+          'audio': false,
+        });
+      }
+
+      _localStream = stream;
+
+      // Add tracks to peer connection
+      _localStream!.getTracks().forEach((track) {
+        _peerConnection!.addTrack(track, _localStream!);
+      });
+
+      return _localStream!;
+    } catch (e) {
+      print('Error starting screen capture: $e');
+      rethrow;
+    }
+  }
+
+  Future<void> createOffer() async {
+    if (_peerConnection == null) {
+      print('[WebRTC] Host: Cannot create offer - peer connection is null');
+      return;
+    }
+
+    try {
+      print('[WebRTC] Host: Creating offer...');
+      final offer = await _peerConnection!.createOffer();
+      print('[WebRTC] Host: Offer created, setting local description...');
+      await _peerConnection!.setLocalDescription(offer);
+      print('[WebRTC] Host: Local description set');
+      
+      // Automatically send offer through signaling
+      if (_connectionId != null) {
+        print('[WebRTC] Host: Storing offer in Firebase...');
+        await FirebaseSignalingService.storeOffer(_connectionId!, offer);
+        print('[WebRTC] Host: Offer stored successfully');
+      } else {
+        print('[WebRTC] Host: Connection ID is null, cannot store offer');
+      }
+    } catch (e, stackTrace) {
+      print('[WebRTC] Host: Error creating offer: $e');
+      print('[WebRTC] Host: Stack trace: $stackTrace');
+      rethrow;
+    }
+  }
+
+  Future<void> createAnswer() async {
+    if (_peerConnection == null) return;
+
+    final answer = await _peerConnection!.createAnswer();
+    await _peerConnection!.setLocalDescription(answer);
+  }
+
+  Future<void> setRemoteDescription(RTCSessionDescription description) async {
+    if (_peerConnection == null) return;
+    await _peerConnection!.setRemoteDescription(description);
+  }
+
+  Future<void> addIceCandidate(RTCIceCandidate candidate) async {
+    if (_peerConnection == null) return;
+    await _peerConnection!.addCandidate(candidate);
+  }
+
+  Future<RTCSessionDescription?> getLocalDescription() async {
+    if (_peerConnection == null) return null;
+    return await _peerConnection!.getLocalDescription();
+  }
+
+  Future<void> dispose() async {
+    _signalingSubscription?.cancel();
+    _pollingTimer?.cancel();
+    
+    if (_connectionId != null) {
+      await FirebaseSignalingService.cleanup(_connectionId!);
+    }
+    
+    await _dataChannel?.close();
+    await _localStream?.dispose();
+    await _peerConnection?.close();
+    
+    // Stop foreground service on Android
+    if (Platform.isAndroid) {
+      try {
+        const platform = MethodChannel('com.example.remote_control/screen_capture');
+        await platform.invokeMethod('stopForegroundService');
+        print('[WebRTC] Foreground service stopped');
+      } catch (e) {
+        print('[WebRTC] Warning: Could not stop foreground service: $e');
+      }
+    }
+    
+    _dataChannel = null;
+    _localStream = null;
+    _peerConnection = null;
+    _connectionId = null;
+    _signalingSubscription = null;
+    _pollingTimer = null;
+  }
+}
+
