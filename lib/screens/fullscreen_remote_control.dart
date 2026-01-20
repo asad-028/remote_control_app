@@ -16,7 +16,8 @@ class FullscreenRemoteControl extends StatefulWidget {
   });
 
   @override
-  State<FullscreenRemoteControl> createState() => _FullscreenRemoteControlState();
+  State<FullscreenRemoteControl> createState() =>
+      _FullscreenRemoteControlState();
 }
 
 class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
@@ -30,12 +31,14 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
       DeviceOrientation.landscapeLeft,
       DeviceOrientation.landscapeRight,
     ]);
-    
+
     // Listen for resize events
     widget.renderer.onResize = () {
       if (mounted) {
         setState(() {
-           print('[FULLSCREEN] Video resized: ${widget.renderer.videoWidth}x${widget.renderer.videoHeight}');
+          print(
+            '[FULLSCREEN] Video resized: ${widget.renderer.videoWidth}x${widget.renderer.videoHeight}',
+          );
         });
       }
     };
@@ -45,9 +48,7 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
   void dispose() {
     // Restore system UI
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    SystemChrome.setPreferredOrientations([
-      DeviceOrientation.portraitUp,
-    ]);
+    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     super.dispose();
   }
 
@@ -66,7 +67,9 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
       videoWidth = widget.renderer.videoWidth.toDouble();
       videoHeight = widget.renderer.videoHeight.toDouble();
     } else {
-      final videoTrack = widget.renderer.srcObject?.getVideoTracks().firstOrNull;
+      final videoTrack = widget.renderer.srcObject
+          ?.getVideoTracks()
+          .firstOrNull;
       if (videoTrack != null) {
         final settings = videoTrack.getSettings();
         videoWidth = (settings['width'] as num?)?.toDouble();
@@ -77,7 +80,10 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
     double relativeX;
     double relativeY;
 
-    if (videoWidth != null && videoHeight != null && videoWidth > 0 && videoHeight > 0) {
+    if (videoWidth != null &&
+        videoHeight != null &&
+        videoWidth > 0 &&
+        videoHeight > 0) {
       final videoAspectRatio = videoWidth / videoHeight;
       final containerAspectRatio = screenSize.width / screenSize.height;
 
@@ -104,8 +110,10 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
       final localY = details.localPosition.dy;
 
       // Check if tap is inside the video area
-      if (localX < leftOffset || localX > leftOffset + displayWidth ||
-          localY < topOffset || localY > topOffset + displayHeight) {
+      if (localX < leftOffset ||
+          localX > leftOffset + displayWidth ||
+          localY < topOffset ||
+          localY > topOffset + displayHeight) {
         print('[FULLSCREEN] Tap detected in black bars - ignoring');
         return;
       }
@@ -119,9 +127,11 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
       // Fallback if settings are missing
       relativeX = details.localPosition.dx / screenSize.width;
       relativeY = details.localPosition.dy / screenSize.height;
-      print('[FULLSCREEN] Video dimensions missing, using full screen relative: ($relativeX, $relativeY)');
+      print(
+        '[FULLSCREEN] Video dimensions missing, using full screen relative: ($relativeX, $relativeY)',
+      );
     }
-    
+
     // Clamp coordinates to be safe 0.0-1.0
     relativeX = relativeX.clamp(0.0, 1.0);
     relativeY = relativeY.clamp(0.0, 1.0);
@@ -133,10 +143,10 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
       'y': relativeY,
       'timestamp': DateTime.now().millisecondsSinceEpoch,
     });
-    
+
     // Haptic feedback
     HapticFeedback.mediumImpact();
-    
+
     // Show visual feedback
     // ScaffoldMessenger.of(context).clearSnackBars(); // Clear previous to prevent stacking delay
     // ScaffoldMessenger.of(context).showSnackBar(
@@ -164,14 +174,13 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
   }
 
   void _onPanEnd(DragEndDetails details, Size screenSize) {
-    if (!widget.remoteControlEnabled || _dragStartLocal == null || _dragCurrentLocal == null) return;
+    if (!widget.remoteControlEnabled ||
+        _dragStartLocal == null ||
+        _dragCurrentLocal == null)
+      return;
 
     // Send the accumulated drag as a single swipe event
-    _sendDragEvent(
-      _dragStartLocal!,
-      _dragCurrentLocal!,
-      screenSize,
-    );
+    _sendDragEvent(_dragStartLocal!, _dragCurrentLocal!, screenSize);
 
     _dragStartLocal = null;
     _dragCurrentLocal = null;
@@ -187,7 +196,9 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
       videoWidth = widget.renderer.videoWidth.toDouble();
       videoHeight = widget.renderer.videoHeight.toDouble();
     } else {
-      final videoTrack = widget.renderer.srcObject?.getVideoTracks().firstOrNull;
+      final videoTrack = widget.renderer.srcObject
+          ?.getVideoTracks()
+          .firstOrNull;
       if (videoTrack != null) {
         final settings = videoTrack.getSettings();
         videoWidth = (settings['width'] as num?)?.toDouble();
@@ -200,27 +211,30 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
     double leftOffset = 0;
     double topOffset = 0;
 
-    if (videoWidth != null && videoHeight != null && videoWidth > 0 && videoHeight > 0) {
+    if (videoWidth != null &&
+        videoHeight != null &&
+        videoWidth > 0 &&
+        videoHeight > 0) {
       final videoAspectRatio = videoWidth / videoHeight;
       final containerAspectRatio = screenSize.width / screenSize.height;
 
       if (videoAspectRatio > containerAspectRatio) {
-          displayWidth = screenSize.width;
-          displayHeight = screenSize.width / videoAspectRatio;
-          leftOffset = 0;
-          topOffset = (screenSize.height - displayHeight) / 2;
+        displayWidth = screenSize.width;
+        displayHeight = screenSize.width / videoAspectRatio;
+        leftOffset = 0;
+        topOffset = (screenSize.height - displayHeight) / 2;
       } else {
-          displayHeight = screenSize.height;
-          displayWidth = screenSize.height * videoAspectRatio;
-          topOffset = 0;
-          leftOffset = (screenSize.width - displayWidth) / 2;
+        displayHeight = screenSize.height;
+        displayWidth = screenSize.height * videoAspectRatio;
+        topOffset = 0;
+        leftOffset = (screenSize.width - displayWidth) / 2;
       }
     }
 
     // 2. Normalize Start
     double relStartX = (startLocal.dx - leftOffset) / displayWidth;
     double relStartY = (startLocal.dy - topOffset) / displayHeight;
-    
+
     // 3. Normalize End
     double relEndX = (endLocal.dx - leftOffset) / displayWidth;
     double relEndY = (endLocal.dy - topOffset) / displayHeight;
@@ -231,17 +245,19 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
 
     // 5. Filter tiny accidental drags (taps)
     final distance = (startLocal - endLocal).distance;
-    if (distance < 10) { 
+    if (distance < 10) {
       print('[FULLSCREEN] Drag too small (tap?), ignoring');
-      return; 
+      return;
     }
 
-    print('[FULLSCREEN] Sending Swipe (Drag): Start($relStartX, $relStartY) Delta($relDeltaX, $relDeltaY)');
+    print(
+      '[FULLSCREEN] Sending Swipe (Drag): Start($relStartX, $relStartY) Delta($relDeltaX, $relDeltaY)',
+    );
 
     // Clamp coordinates to valid video area (0.0 - 1.0)
-    // We allow start/end to be slightly outside if user dragged from specific points, 
+    // We allow start/end to be slightly outside if user dragged from specific points,
     // but the host expects 0-1.
-    
+
     widget.webrtcService.sendControlEvent({
       'type': 'drag',
       'x': relStartX.clamp(0.0, 1.0),
@@ -250,22 +266,22 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
       'deltaY': relDeltaY,
       'timestamp': DateTime.now().millisecondsSinceEpoch,
     });
-    
-    HapticFeedback.lightImpact();
-    
-    ScaffoldMessenger.of(context).clearSnackBars();
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Swipe sent'),
-        duration: Duration(milliseconds: 300),
-        behavior: SnackBarBehavior.floating, 
-      ),
-    );
+
+    // HapticFeedback.lightImpact();
+
+    // ScaffoldMessenger.of(context).clearSnackBars();
+    // ScaffoldMessenger.of(context).showSnackBar(
+    //   const SnackBar(
+    //     content: Text('Swipe sent'),
+    //     duration: Duration(milliseconds: 300),
+    //     behavior: SnackBarBehavior.floating,
+    //   ),
+    //);
   }
 
   // Modified handleTap to use new bounds logic helper or keep as is?
   // We'll keep _handleTap but ensure it's called correctly.
-  
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -273,7 +289,7 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
       body: LayoutBuilder(
         builder: (context, constraints) {
           final screenSize = Size(constraints.maxWidth, constraints.maxHeight);
-          
+
           return Stack(
             children: [
               // Full-screen gesture detector
@@ -283,17 +299,18 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
                   // Use onTapUp instead of onTapDown to better distinguish from Pan
                   onTapUp: (details) {
                     print('[FULLSCREEN] onTapUp triggered');
-                    _handleTap(TapDownDetails(localPosition: details.localPosition), screenSize);
+                    _handleTap(
+                      TapDownDetails(localPosition: details.localPosition),
+                      screenSize,
+                    );
                   },
                   onPanStart: (details) => _onPanStart(details, screenSize),
                   onPanUpdate: (details) => _onPanUpdate(details, screenSize),
                   onPanEnd: (details) => _onPanEnd(details, screenSize),
-                  child: Container(
-                    color: Colors.transparent,
-                  ),
+                  child: Container(color: Colors.transparent),
                 ),
               ),
-              
+
               // Video view (non-interactive, just for display)
               Positioned.fill(
                 child: IgnorePointer(
@@ -303,14 +320,48 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
                       child: RTCVideoView(
                         widget.renderer,
                         mirror: false,
-                        objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
+                        objectFit:
+                            RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
                       ),
                     ),
                   ),
                 ),
               ),
-              
-              // Top bar with controls
+
+              // Top bar background (gradient) - Non-interactive
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: IgnorePointer(
+                  child: Container(
+                    padding: EdgeInsets.only(
+                      top: MediaQuery.of(context).padding.top + 10,
+                      left: 10,
+                      right: 10,
+                      bottom: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.black.withOpacity(0.7),
+                          Colors.transparent,
+                        ],
+                      ),
+                    ),
+                    // Invisible child just to give the container height
+                    child: const Row(
+                      children: [
+                        SizedBox(height: 48), // Approximate height of controls
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+
+              // Top bar controls - Partially interactive
               Positioned(
                 top: 0,
                 left: 0,
@@ -322,69 +373,74 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
                     right: 10,
                     bottom: 10,
                   ),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.black.withOpacity(0.7),
-                        Colors.transparent,
-                      ],
-                    ),
-                  ),
                   child: Row(
                     children: [
-                      // Remote control status
-                      if (widget.remoteControlEnabled)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: Colors.green.withOpacity(0.9),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.touch_app, color: Colors.white, size: 16),
-                              SizedBox(width: 6),
-                              Text(
-                                'Touch Active',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
+                      // Remote control status - Ignore pointer to allow touch through
+                      IgnorePointer(
+                        child: widget.remoteControlEnabled
+                            ? Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.green.withOpacity(0.9),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.touch_app,
+                                      color: Colors.white,
+                                      size: 16,
+                                    ),
+                                    SizedBox(width: 6),
+                                    Text(
+                                      'Touch Active',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            : Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.red.withOpacity(0.9),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.block,
+                                      color: Colors.white,
+                                      size: 16,
+                                    ),
+                                    SizedBox(width: 6),
+                                    Text(
+                                      'Touch Disabled',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ],
-                          ),
-                        )
-                      else
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: Colors.red.withOpacity(0.9),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.block, color: Colors.white, size: 16),
-                              SizedBox(width: 6),
-                              Text(
-                                'Touch Disabled',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      
+                      ),
+
                       const Spacer(),
-                      
-                      // Close button
+
+                      // Close button - Interactive
                       Material(
                         color: Colors.black54,
                         borderRadius: BorderRadius.circular(30),

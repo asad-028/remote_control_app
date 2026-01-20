@@ -5,9 +5,12 @@ import 'package:flutter/services.dart'
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:uuid/uuid.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../services/webrtc_service.dart';
 import '../services/firebase_signaling_service.dart';
+import '../services/firebase_signaling_service.dart';
 import '../utils/error_handler.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 class HostScreen extends StatefulWidget {
   const HostScreen({super.key});
@@ -315,14 +318,33 @@ class _HostScreenState extends State<HostScreen> {
         }
       }
 
-      // Generate connection ID first and show it immediately
-      final uuid = const Uuid();
-      _connectionId = uuid.v4().substring(0, 8).toUpperCase();
+      // Retrieve or generate static connection ID
+      final prefs = await SharedPreferences.getInstance();
+      String? storedId = prefs.getString('static_connection_id');
+      
+      if (storedId == null) {
+        final uuid = const Uuid();
+        storedId = uuid.v4().substring(0, 8).toUpperCase();
+        await prefs.setString('static_connection_id', storedId);
+        print('[HOST] Generated new static connection ID: $storedId');
+      } else {
+        print('[HOST] Loaded existing static connection ID: $storedId');
+      }
+      
+      _connectionId = storedId;
+
+      _connectionId = storedId;
 
       // Show connection ID immediately (before screen capture)
       setState(() {
         _isSharing = true;
       });
+
+      // Clear any old signaling data from previous sessions
+      // This is CRITICAL for static IDs to prevent "ended" status loops
+      if (_connectionId != null) {
+        await FirebaseSignalingService.resetConnection(_connectionId!);
+      }
 
       // Set connection ID and initialize signaling
       _webrtcService.setConnectionId(_connectionId!, isHost: true);
@@ -332,6 +354,8 @@ class _HostScreenState extends State<HostScreen> {
       FirebaseSignalingService.listen(_connectionId!).listen((event) {
         if (event['type'] == 'status' && mounted) {
           final status = event['data'] as String;
+          // Only react to "ended" if we are actually sharing and not stopping
+          // And ignore if we JUST reset it (though reset sets it to 'waiting')
           if ((status == 'ended' || status == 'disconnected') &&
               _isSharing &&
               !_isStopping) {
@@ -408,9 +432,16 @@ class _HostScreenState extends State<HostScreen> {
         _isSharing = true;
       });
 
+      // Enable Wakelock to prevent device from sleeping
+      await WakelockPlus.enable();
+      print('[HOST] Wakelock enabled');
+
       // Connection will be established automatically through signaling
       // No need to show dialog - connection ID is already displayed on screen
     } catch (e) {
+      // Disable Wakelock if start fails
+      await WakelockPlus.disable();
+      
       setState(() {
         _isSharing = false;
         _connectionId = null;
@@ -432,7 +463,12 @@ class _HostScreenState extends State<HostScreen> {
         }
       }
 
-      // Clear the renderer's srcObject first
+      await _webrtcService.dispose();
+      _localStream?.dispose();
+      _localStream = null;
+
+      // Clear the renderer's srcObject AFTER stopping the stream
+      // This prevents ANRs where setVideoTrack(null) hangs on an active stream
       if (_localRenderer != null) {
         try {
           _localRenderer!.srcObject = null;
@@ -440,10 +476,6 @@ class _HostScreenState extends State<HostScreen> {
           // Renderer might already be disposed
         }
       }
-
-      await _webrtcService.dispose();
-      _localStream?.dispose();
-      _localStream = null;
 
       // Dispose renderer
       if (_localRenderer != null) {
@@ -460,6 +492,10 @@ class _HostScreenState extends State<HostScreen> {
         _connectionId = null;
         _isStopping = false;
       });
+
+      // Disable Wakelock
+      await WakelockPlus.disable();
+      print('[HOST] Wakelock disabled');
 
       // Reinitialize renderer for next use
       await _initRenderer();

@@ -77,6 +77,20 @@ class FirebaseSignalingService {
     });
   }
 
+  /// Reset connection for a new session (clears old signaling data)
+  static Future<void> resetConnection(String connectionId) async {
+    final connectionRef = _database.child('connections/$connectionId');
+    await connectionRef.update({
+      'offer': null,
+      'answer': null,
+      'iceCandidates': null,
+      'remoteControlEnabled': false,
+      'status': 'waiting',
+      'updatedAt': ServerValue.timestamp,
+    });
+    print('[Firebase] Reset connection data for: $connectionId');
+  }
+
   /// Check if a connection ID is valid and available
   static Future<ConnectionIdStatus> checkConnectionId(String connectionId) async {
     final snapshot = await _database.child('connections/$connectionId').get();

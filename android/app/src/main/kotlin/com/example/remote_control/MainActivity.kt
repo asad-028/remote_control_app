@@ -10,6 +10,8 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityManager
+import android.media.projection.MediaProjectionManager
+import android.app.Activity
 import androidx.annotation.NonNull
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -21,37 +23,95 @@ class MainActivity : FlutterActivity() {
     private val TOUCH_CHANNEL = "com.example.remote_control/touch"
     private val backgroundExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
+    
+    private var pendingResult: MethodChannel.Result? = null
+    private val SCREEN_CAPTURE_REQUEST_CODE = 1001
+
+    // Service Binding
+    private var screenCaptureService: ScreenCaptureService? = null
+    private var isBound = false
+    
+    private val connection = object : android.content.ServiceConnection {
+        override fun onServiceConnected(className: android.content.ComponentName, service: android.os.IBinder) {
+            val binder = service as ScreenCaptureService.LocalBinder
+            screenCaptureService = binder.getService()
+            isBound = true
+            android.util.Log.d("MainActivity", "Connected to ScreenCaptureService")
+        }
+
+        override fun onServiceDisconnected(arg0: android.content.ComponentName) {
+            isBound = false
+            screenCaptureService = null
+            android.util.Log.d("MainActivity", "Disconnected from ScreenCaptureService")
+        }
+    }
+    
+    override fun onDestroy() {
+        super.onDestroy()
+        if (isBound) {
+            unbindService(connection)
+            isBound = false
+        }
+    }
 
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         
+        // Start and Bind to Service early to be ready
+        val intent = Intent(this, ScreenCaptureService::class.java)
+        // Start it (so it survives unbind)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
+        }
+        // Bind it (for synchronous calls)
+        bindService(intent, connection, Context.BIND_AUTO_CREATE)
+        
         // Screen capture channel
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             if (call.method == "startForegroundService") {
-                try {
-                    val serviceIntent = Intent(this, ScreenCaptureService::class.java)
-                    
-                    // Android 16+ requires the service to be running BEFORE MediaProjection.start()
-                    // We must start it synchronously and ensure it's ready
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        // Start the foreground service
-                        startForegroundService(serviceIntent)
-                        android.util.Log.d("MainActivity", "Foreground service startForegroundService() called")
-                        
-                        // For Android 16+, we need to ensure the service is fully started
-                        // The service will call startForeground() in onStartCommand
-                        // Give it a moment to initialize
-                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                            android.util.Log.d("MainActivity", "Foreground service should be ready now")
-                        }, 100)
-                    } else {
-                        // Pre-Android 8.0
-                        startService(serviceIntent)
-                    }
+                 startUnsafeForegroundService(result)
+            } else if (call.method == "ensureServiceStarted") {
+                // New method to explicitly ensure service is bound and ready
+                if (isBound && screenCaptureService != null) {
                     result.success(true)
-                } catch (e: Exception) {
-                    android.util.Log.e("MainActivity", "Failed to start foreground service: ${e.message}", e)
-                    result.error("SERVICE_ERROR", "Failed to start foreground service: ${e.message}", null)
+                } else {
+                    // Try to start and bind
+                    val intent = Intent(this, ScreenCaptureService::class.java)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        try {
+                            startForegroundService(intent)
+                        } catch (e: Exception) {
+                            android.util.Log.e("MainActivity", "Failed to start foreground service: ${e.message}")
+                        }
+                    } else {
+                        startService(intent)
+                    }
+                    bindService(intent, connection, Context.BIND_AUTO_CREATE)
+                    
+                    // Wait a bit for binding
+                    backgroundExecutor.execute {
+                        var attempts = 0
+                        while (!isBound && attempts < 20) {
+                            Thread.sleep(100)
+                            attempts++
+                        }
+                        
+                        mainHandler.post {
+                            if (isBound) {
+                                result.success(true)
+                            } else {
+                                result.error("SERVICE_NOT_BOUND", "Failed to bind to service after waiting", null)
+                            }
+                        }
+                    }
+                }
+            } else if (call.method == "requestScreenPermission") {
+                if (Build.VERSION.SDK_INT >= 34) {
+                   requestScreenCapturePermission(result)
+                } else {
+                   startUnsafeForegroundService(result)
                 }
             } else if (call.method == "stopForegroundService") {
                 try {
@@ -331,6 +391,120 @@ class MainActivity : FlutterActivity() {
         } catch (e: Exception) {
             android.util.Log.e("TouchInjection", "Error checking accessibility service: ${e.message}", e)
             return false
+        }
+    }
+
+
+
+    private fun requestScreenCapturePermission(result: MethodChannel.Result) {
+        if (pendingResult != null) {
+            result.error("PENDING_REQUEST", "A screen capture request is already pending", null)
+            return
+        }
+        
+        try {
+            val mediaProjectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            val intent = mediaProjectionManager.createScreenCaptureIntent()
+            pendingResult = result
+            startActivityForResult(intent, SCREEN_CAPTURE_REQUEST_CODE)
+        } catch (e: Exception) {
+            android.util.Log.e("MainActivity", "Error requesting screen permission: ${e.message}", e)
+            result.error("PERMISSION_ERROR", "Failed to request permission: ${e.message}", null)
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        // SYNCHRONOUS PROMOTION (Fixes Crash + Single Dialog)
+        if (resultCode == Activity.RESULT_OK) {
+             // We assume ANY 'OK' result might be the screen capture permission
+             // because we don't know the Plugin's internal request code.
+             // We try to promote the service synchronously here.
+             
+             android.util.Log.d("MainActivity", "Activity Result OK. Checking service binding...")
+             
+             if (screenCaptureService != null) {
+                 android.util.Log.d("MainActivity", "Service IS bound. Promoting to foreground synchronously.")
+                 screenCaptureService!!.enableMediaProjectionForeground()
+             } else {
+                 android.util.Log.e("MainActivity", "CRITICAL WARNING: Activity Result OK but Service NOT bound! This will likely cause a crash on Android 14+.")
+                 // Attempt to re-bind or start - though it might be too late for this specific capture request depending on timing
+                 val intent = Intent(this, ScreenCaptureService::class.java)
+                 bindService(intent, connection, Context.BIND_AUTO_CREATE)
+             }
+        }
+        
+        super.onActivityResult(requestCode, resultCode, data)
+        
+        // Handle our manual request if it exists (legacy/fallback for older Androids)
+        if (requestCode == SCREEN_CAPTURE_REQUEST_CODE) {
+             if (resultCode == Activity.RESULT_OK) {
+                if (pendingResult != null) {
+                    // Start unsafe anyway, the synchronous call above should have handled the type
+                    startUnsafeForegroundService(pendingResult!!)
+                    pendingResult = null
+                }
+             } else {
+                 pendingResult?.error("PERMISSION_DENIED", "User denied", null)
+                 pendingResult = null
+             }
+        }
+    }
+
+    private fun startUnsafeForegroundService(result: MethodChannel.Result?) {
+         try {
+            val serviceIntent = Intent(this, ScreenCaptureService::class.java)
+            
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(serviceIntent)
+            } else {
+                startService(serviceIntent)
+            }
+            
+            // Wait for service to broadcast it is ready
+            backgroundExecutor.execute {
+                val latch = java.util.concurrent.CountDownLatch(1)
+                val receiver = object : android.content.BroadcastReceiver() {
+                    override fun onReceive(context: Context?, intent: Intent?) {
+                        android.util.Log.d("MainActivity", "Received service ready broadcast")
+                        latch.countDown()
+                    }
+                }
+                
+                try {
+                    // Register receiver
+                    val filter = android.content.IntentFilter("com.example.remote_control.SCREEN_CAPTURE_SERVICE_READY")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                    } else {
+                        registerReceiver(receiver, filter)
+                    }
+                    
+                    // Wait up to 3 seconds for the service to start
+                    val success = latch.await(3000, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    
+                    mainHandler.post {
+                        try {
+                            unregisterReceiver(receiver)
+                        } catch (e: Exception) {}
+                        
+                        if (success) {
+                            android.util.Log.d("MainActivity", "Service verified ready via broadcast")
+                            try { result?.success(true) } catch(e: Exception) {}
+                        } else {
+                            android.util.Log.e("MainActivity", "Timeout waiting for service ready broadcast")
+                            try { result?.error("SERVICE_TIMEOUT", "Timeout waiting for foreground service to start", null) } catch(e: Exception) {}
+                        }
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.e("MainActivity", "Error waiting for service: ${e.message}", e)
+                    mainHandler.post {
+                        try { result?.error("SERVICE_ERROR", "Error waiting for service: ${e.message}", null) } catch(e: Exception) {}
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("MainActivity", "Failed to start foreground service: ${e.message}", e)
+            try { result?.error("SERVICE_ERROR", "Failed to start foreground service: ${e.message}", null) } catch(e: Exception) {}
         }
     }
     

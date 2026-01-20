@@ -50,6 +50,9 @@ dependencies:
   # Firebase for signaling (optional - can use WebSocket instead)
   firebase_core: ^3.6.0
   firebase_database: ^11.1.4
+  shared_preferences: ^2.5.3
+  wakelock_plus: ^1.2.8
+
 
 dev_dependencies:
   flutter_test:

@@ -16,6 +16,7 @@ class WebRTCService {
   String? _connectionId;
   StreamSubscription? _signalingSubscription;
   Timer? _pollingTimer;
+  Timer? _heartbeatTimer;
   bool _isHost = false;
   
   WebRTCService({
@@ -224,10 +225,21 @@ class WebRTCService {
         print('Data channel state changed: $state');
         if (state == RTCDataChannelState.RTCDataChannelOpen) {
           print('Data channel is now open!');
+          _startHeartbeat();
         }
       };
       _dataChannel!.onMessage = (RTCDataChannelMessage message) {
         try {
+          // Handle heartbeat
+          if (message.text == 'ping') {
+             // Respond with pong
+             _dataChannel?.send(RTCDataChannelMessage('pong'));
+             return;
+          } else if (message.text == 'pong') {
+             // Heartbeat response received
+             return;
+          }
+
           final data = jsonDecode(message.text);
           onControlEvent?.call(data as Map<String, dynamic>);
         } catch (e) {
@@ -235,6 +247,22 @@ class WebRTCService {
         }
       };
     };
+  }
+
+  void _startHeartbeat() {
+    _heartbeatTimer?.cancel();
+    // Send a heartbeat every 5 seconds to keep the connection alive
+    _heartbeatTimer = Timer.periodic(const Duration(seconds: 5), (timer) {
+      if (_dataChannel != null && 
+          _dataChannel!.state == RTCDataChannelState.RTCDataChannelOpen) {
+        try {
+          _dataChannel!.send(RTCDataChannelMessage('ping'));
+        } catch (e) {
+          print('[WebRTC] Heartbeat failed: $e');
+        }
+      }
+    });
+    print('[WebRTC] Heartbeat started');
   }
 
   Future<void> createDataChannel(String label) async {
@@ -246,10 +274,21 @@ class WebRTCService {
     // Wait for data channel to open
     _dataChannel!.onDataChannelState = (RTCDataChannelState state) {
       print('Data channel state: $state');
+      if (state == RTCDataChannelState.RTCDataChannelOpen) {
+         _startHeartbeat();
+      }
     };
     
     _dataChannel!.onMessage = (RTCDataChannelMessage message) {
       try {
+        // Handle heartbeat
+        if (message.text == 'ping') {
+           _dataChannel?.send(RTCDataChannelMessage('pong'));
+           return;
+        } else if (message.text == 'pong') {
+           return;
+        }
+
         final data = jsonDecode(message.text);
         onControlEvent?.call(data as Map<String, dynamic>);
       } catch (e) {
@@ -314,25 +353,38 @@ class WebRTCService {
         if (Platform.isAndroid) {
           try {
             const platform = MethodChannel('com.example.remote_control/screen_capture');
-            await platform.invokeMethod('startForegroundService');
-            print('[WebRTC] Foreground service start requested');
-            // Give the service time to fully start and call startForeground()
-            // This is critical for Android 16+ where MediaProjection.start() requires
-            // the service to already be in foreground state
-            await Future.delayed(const Duration(milliseconds: 300));
-            print('[WebRTC] Foreground service should be ready now');
+            // Android 14+ specific: The service start is now handled via
+            // MainActivity's onActivityResult interception to avoid double dialogs.
+            // We don't need to explicitly start it here anymore.
+            // But we keep the channel for 'stopForegroundService' later.
+            print('[WebRTC] Skipping explicit service start (handled via interception)'); 
+            
+            /* Previous logic for reference:
+            await platform.invokeMethod('requestScreenPermission');
+            await Future.delayed(const Duration(milliseconds: 500));
+            */
+            
           } catch (e) {
-            print('[WebRTC] ERROR: Could not start foreground service: $e');
-            // On Android 16+, this will cause MediaProjection.start() to fail
-            // So we should throw an error rather than continuing
-            throw Exception(
-              'Failed to start foreground service required for screen sharing. '
-              'Please try again or restart the app.\nError: $e'
-            );
+            print('[WebRTC] Warning during setup: $e');
+            // Continue - let interception handle it
           }
         }
         
         try {
+          if (Platform.isAndroid) {
+             // NEW: Explicitly ensure service is bound and ready before we ask for permission
+             // This is critical for Android 14+ to prevent SecurityException
+             try {
+               const platform = MethodChannel('com.example.remote_control/screen_capture');
+               print('[WebRTC] Ensuring foreground service is ready...');
+               await platform.invokeMethod('ensureServiceStarted');
+               print('[WebRTC] Foreground service verified ready');
+             } catch (e) {
+               print('[WebRTC] Warning: Failed to ensure service started: $e');
+               // We continue, as it might work anyway or we want the real error to show
+             }
+          }
+        
           // Request screen capture permission (this triggers MediaProjection dialog)
           // The service is already running, which is required for Android 16+
           stream = await navigator.mediaDevices.getDisplayMedia({
@@ -454,9 +506,21 @@ class WebRTCService {
     return await _peerConnection!.getLocalDescription();
   }
 
+  Future<void> ensureServiceRunning() async {
+    if (Platform.isAndroid) {
+      try {
+        const platform = MethodChannel('com.example.remote_control/screen_capture');
+        await platform.invokeMethod('ensureServiceStarted');
+      } catch (e) {
+        print('[WebRTC] Error ensuring service running: $e');
+      }
+    }
+  }
+
   Future<void> dispose() async {
     _signalingSubscription?.cancel();
     _pollingTimer?.cancel();
+    _heartbeatTimer?.cancel();
     
     if (_connectionId != null) {
       await FirebaseSignalingService.cleanup(_connectionId!);
@@ -469,6 +533,10 @@ class WebRTCService {
     // Stop foreground service on Android
     if (Platform.isAndroid) {
       try {
+        // Allow MediaProjection to fully tear down (release tokens) before killing the service
+        // This prevents race conditions where the OS sees a running projection without a service
+        await Future.delayed(const Duration(milliseconds: 200));
+        
         const platform = MethodChannel('com.example.remote_control/screen_capture');
         await platform.invokeMethod('stopForegroundService');
         print('[WebRTC] Foreground service stopped');

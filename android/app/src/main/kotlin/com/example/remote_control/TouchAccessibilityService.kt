@@ -41,19 +41,38 @@ class TouchAccessibilityService : AccessibilityService() {
     }
     
     override fun onServiceConnected() {
-        super.onServiceConnected()
-        instance = this
-        Log.d(TAG, "✓ TouchAccessibilityService connected and ready")
+        try {
+            super.onServiceConnected()
+            instance = this
+            Log.d(TAG, "✓ TouchAccessibilityService connected and ready")
+        } catch (e: Exception) {
+            Log.e(TAG, "Error in onServiceConnected: ${e.message}", e)
+        }
+    }
+
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        instance = null
+        Log.d(TAG, "TouchAccessibilityService unbound")
+        return super.onUnbind(intent)
     }
     
     override fun onDestroy() {
-        super.onDestroy()
-        instance = null
-        Log.d(TAG, "TouchAccessibilityService destroyed")
+        try {
+            super.onDestroy()
+            instance = null
+            Log.d(TAG, "TouchAccessibilityService destroyed")
+        } catch (e: Exception) {
+             Log.e(TAG, "Error in onDestroy: ${e.message}", e)
+        }
     }
     
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         // We don't need to handle events, just use the service for touch injection
+        try {
+            // Keep this empty but safe
+        } catch (e: Exception) {
+            Log.e(TAG, "Error in onAccessibilityEvent: ${e.message}")
+        }
     }
     
     override fun onInterrupt() {
