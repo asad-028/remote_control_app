@@ -32,18 +32,20 @@ class _ViewerScreenState extends State<ViewerScreen> {
     super.initState();
     _webrtcService = WebRTCService(
       onRemoteStream: (stream) async {
-        print('[VIEWER] Remote stream received: ${stream.id}, tracks: ${stream.getVideoTracks().length}');
+        print(
+          '[VIEWER] Remote stream received: ${stream.id}, tracks: ${stream.getVideoTracks().length}',
+        );
         if (mounted) {
           // Cancel connection timeout
           _connectionTimeout?.cancel();
           _connectionTimeout = null;
-          
+
           // Ensure renderer is initialized
           if (_remoteRenderer == null) {
             print('[VIEWER] Initializing renderer...');
             await _initRenderer();
           }
-          
+
           // Minimal delay for stream to be ready
           await Future.delayed(const Duration(milliseconds: 100));
 
@@ -60,8 +62,10 @@ class _ViewerScreenState extends State<ViewerScreen> {
                   _isConnected = true;
                   _isConnecting = false;
                 });
-                print('[VIEWER] Remote stream set successfully - Connection established!');
-                
+                print(
+                  '[VIEWER] Remote stream set successfully - Connection established!',
+                );
+
                 // Update status to connected
                 if (_connectionIdController.text.isNotEmpty) {
                   await FirebaseSignalingService.updateStatus(
@@ -69,7 +73,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
                     'connected',
                   );
                 }
-                
+
                 // Show success message
                 if (mounted) {
                   ErrorHandler.showSuccess(context, 'Connected successfully!');
@@ -99,7 +103,10 @@ class _ViewerScreenState extends State<ViewerScreen> {
                     );
                   }
                   if (mounted) {
-                    ErrorHandler.showSuccess(context, 'Connected successfully!');
+                    ErrorHandler.showSuccess(
+                      context,
+                      'Connected successfully!',
+                    );
                   }
                 }
               }
@@ -133,7 +140,8 @@ class _ViewerScreenState extends State<ViewerScreen> {
         }
       },
       onConnectionStateChange: (state) {
-        if (state == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected ||
+        if (state ==
+                RTCPeerConnectionState.RTCPeerConnectionStateDisconnected ||
             state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
           if (!_isDisconnecting && _isConnected && mounted) {
             _disconnect(isError: true);
@@ -142,7 +150,9 @@ class _ViewerScreenState extends State<ViewerScreen> {
               barrierDismissible: false,
               builder: (context) => AlertDialog(
                 title: const Text('Connection Lost'),
-                content: const Text('The connection to the host has been lost.'),
+                content: const Text(
+                  'The connection to the host has been lost.',
+                ),
                 actions: [
                   TextButton(
                     onPressed: () => Navigator.of(context).pop(),
@@ -165,7 +175,9 @@ class _ViewerScreenState extends State<ViewerScreen> {
       if (mounted) {
         setState(() {
           // Trigger rebuild to update video dimensions
-          print('[VIEWER] Video resized: ${_remoteRenderer!.videoWidth}x${_remoteRenderer!.videoHeight}');
+          print(
+            '[VIEWER] Video resized: ${_remoteRenderer!.videoWidth}x${_remoteRenderer!.videoHeight}',
+          );
         });
       }
     };
@@ -180,7 +192,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
     try {
       final connectionId = _connectionIdController.text.trim().toUpperCase();
       print('[VIEWER] Checking connection ID: $connectionId');
-      
+
       setState(() {
         _isConnecting = true;
         _isDisconnecting = false;
@@ -188,21 +200,29 @@ class _ViewerScreenState extends State<ViewerScreen> {
       });
 
       // Check if connection ID is valid
-      final status = await FirebaseSignalingService.checkConnectionId(connectionId);
-      
+      final status = await FirebaseSignalingService.checkConnectionId(
+        connectionId,
+      );
+
       if (status == ConnectionIdStatus.invalid) {
         setState(() {
-           _isConnecting = false;
+          _isConnecting = false;
         });
-        ErrorHandler.showError(context, 'Invalid Connection ID. Please check and try again.');
+        ErrorHandler.showError(
+          context,
+          'Invalid Connection ID. Please check and try again.',
+        );
         return;
       }
-      
+
       if (status == ConnectionIdStatus.busy) {
         setState(() {
-           _isConnecting = false;
+          _isConnecting = false;
         });
-        ErrorHandler.showError(context, 'This connection is already in use by another viewer.');
+        ErrorHandler.showError(
+          context,
+          'This connection is already in use by another viewer.',
+        );
         return;
       }
 
@@ -232,10 +252,12 @@ class _ViewerScreenState extends State<ViewerScreen> {
           print('[VIEWER] Remote control enabled: $_remoteControlEnabled');
         } else if (event['type'] == 'status' && mounted) {
           final status = event['data'] as String;
-          if ((status == 'disconnected' || status == 'ended') && _isConnected && !_isDisconnecting) {
+          if ((status == 'disconnected' || status == 'ended') &&
+              _isConnected &&
+              !_isDisconnecting) {
             // Host disconnected
-             _disconnect(isError: true);
-             showDialog(
+            _disconnect(isError: true);
+            showDialog(
               context: context,
               barrierDismissible: false,
               builder: (context) => AlertDialog(
@@ -268,7 +290,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
           );
         }
       });
-      
+
       ErrorHandler.showInfo(
         context,
         'Connecting... Please wait for the host to start sharing.',
@@ -290,7 +312,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
       _isDisconnecting = true;
       _connectionTimeout?.cancel();
       _connectionTimeout = null;
-      
+
       // Update status if it was a graceful disconnect
       if (!isError && _isConnected && _connectionIdController.text.isNotEmpty) {
         try {
@@ -302,7 +324,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
           print('[VIEWER] Error updating status: $e');
         }
       }
-      
+
       // Clear renderer srcObject first
       if (_remoteRenderer != null) {
         try {
@@ -344,7 +366,8 @@ class _ViewerScreenState extends State<ViewerScreen> {
     if (!_remoteControlEnabled || _remoteStream == null) return;
 
     // Get the RenderBox of the video container using the GlobalKey
-    final renderBox = _videoContainerKey.currentContext?.findRenderObject() as RenderBox?;
+    final renderBox =
+        _videoContainerKey.currentContext?.findRenderObject() as RenderBox?;
     if (renderBox == null) {
       print('[VIEWER] Error: Could not find video container RenderBox');
       return;
@@ -352,12 +375,14 @@ class _ViewerScreenState extends State<ViewerScreen> {
 
     // Get the actual size of the video container
     final containerSize = renderBox.size;
-    
+
     // Get video dimensions
     double? videoWidth;
     double? videoHeight;
 
-    if (_remoteRenderer != null && _remoteRenderer!.videoWidth > 0 && _remoteRenderer!.videoHeight > 0) {
+    if (_remoteRenderer != null &&
+        _remoteRenderer!.videoWidth > 0 &&
+        _remoteRenderer!.videoHeight > 0) {
       videoWidth = _remoteRenderer!.videoWidth.toDouble();
       videoHeight = _remoteRenderer!.videoHeight.toDouble();
     } else {
@@ -372,7 +397,10 @@ class _ViewerScreenState extends State<ViewerScreen> {
     double relativeX;
     double relativeY;
 
-    if (videoWidth != null && videoHeight != null && videoWidth > 0 && videoHeight > 0) {
+    if (videoWidth != null &&
+        videoHeight != null &&
+        videoWidth > 0 &&
+        videoHeight > 0) {
       // Calculate actual video display area considering aspect ratio (objectFit: contain)
       final videoAspectRatio = videoWidth / videoHeight;
       final containerAspectRatio = containerSize.width / containerSize.height;
@@ -400,8 +428,10 @@ class _ViewerScreenState extends State<ViewerScreen> {
       final localY = details.localPosition.dy;
 
       // Check if tap is inside the video area (not in black bars)
-      if (localX < leftOffset || localX > leftOffset + displayWidth ||
-          localY < topOffset || localY > topOffset + displayHeight) {
+      if (localX < leftOffset ||
+          localX > leftOffset + displayWidth ||
+          localY < topOffset ||
+          localY > topOffset + displayHeight) {
         print('[VIEWER] Tap detected in black bars - ignoring');
         return;
       }
@@ -413,14 +443,18 @@ class _ViewerScreenState extends State<ViewerScreen> {
       // Fallback if video dimensions are not available
       relativeX = details.localPosition.dx / containerSize.width;
       relativeY = details.localPosition.dy / containerSize.height;
-      print('[VIEWER] Video dimensions missing, using container relative: ($relativeX, $relativeY)');
+      print(
+        '[VIEWER] Video dimensions missing, using container relative: ($relativeX, $relativeY)',
+      );
     }
-    
+
     // Clamp coordinates to be safe 0.0-1.0
     relativeX = relativeX.clamp(0.0, 1.0);
     relativeY = relativeY.clamp(0.0, 1.0);
 
-    print('[VIEWER] Tap at position: (${details.localPosition.dx}, ${details.localPosition.dy}), container: ${containerSize.width}x${containerSize.height}, relative: ($relativeX, $relativeY)');
+    print(
+      '[VIEWER] Tap at position: (${details.localPosition.dx}, ${details.localPosition.dy}), container: ${containerSize.width}x${containerSize.height}, relative: ($relativeX, $relativeY)',
+    );
 
     // Send control event to host via data channel
     _webrtcService.sendControlEvent({
@@ -435,19 +469,22 @@ class _ViewerScreenState extends State<ViewerScreen> {
     if (!_remoteControlEnabled || _remoteStream == null) return;
 
     // Get the RenderBox of the video container using the GlobalKey
-    final renderBox = _videoContainerKey.currentContext?.findRenderObject() as RenderBox?;
+    final renderBox =
+        _videoContainerKey.currentContext?.findRenderObject() as RenderBox?;
     if (renderBox == null) {
       return;
     }
 
     // Get the actual size of the video container
     final containerSize = renderBox.size;
-    
+
     // Get video dimensions
     double? videoWidth;
     double? videoHeight;
 
-    if (_remoteRenderer != null && _remoteRenderer!.videoWidth > 0 && _remoteRenderer!.videoHeight > 0) {
+    if (_remoteRenderer != null &&
+        _remoteRenderer!.videoWidth > 0 &&
+        _remoteRenderer!.videoHeight > 0) {
       videoWidth = _remoteRenderer!.videoWidth.toDouble();
       videoHeight = _remoteRenderer!.videoHeight.toDouble();
     } else {
@@ -464,7 +501,10 @@ class _ViewerScreenState extends State<ViewerScreen> {
     double leftOffset = 0;
     double topOffset = 0;
 
-    if (videoWidth != null && videoHeight != null && videoWidth > 0 && videoHeight > 0) {
+    if (videoWidth != null &&
+        videoHeight != null &&
+        videoWidth > 0 &&
+        videoHeight > 0) {
       // Calculate actual video display area considering aspect ratio (objectFit: contain)
       final videoAspectRatio = videoWidth / videoHeight;
       final containerAspectRatio = containerSize.width / containerSize.height;
@@ -487,7 +527,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
     // Calculate relative position based on the actual video display area
     final localX = details.localPosition.dx;
     final localY = details.localPosition.dy;
-    
+
     // Normalize coordinates relative to the video display area
     final x = ((localX - leftOffset) / displayWidth).clamp(0.0, 1.0);
     final y = ((localY - topOffset) / displayHeight).clamp(0.0, 1.0);
@@ -623,8 +663,8 @@ class _ViewerScreenState extends State<ViewerScreen> {
                       colors: _isConnecting
                           ? [Colors.orange.shade600, Colors.orange.shade800]
                           : _isConnected
-                              ? [Colors.red.shade600, Colors.red.shade800]
-                              : [Colors.green.shade600, Colors.green.shade800],
+                          ? [Colors.red.shade600, Colors.red.shade800]
+                          : [Colors.green.shade600, Colors.green.shade800],
                     ),
                   ),
                   child: ElevatedButton.icon(
@@ -638,17 +678,19 @@ class _ViewerScreenState extends State<ViewerScreen> {
                               _connect();
                             }
                           },
-                    icon: Icon(_isConnecting
-                        ? Icons.hourglass_empty
-                        : _isConnected
-                            ? Icons.stop
-                            : Icons.link),
+                    icon: Icon(
+                      _isConnecting
+                          ? Icons.hourglass_empty
+                          : _isConnected
+                          ? Icons.stop
+                          : Icons.link,
+                    ),
                     label: Text(
                       _isConnecting
                           ? '⏳ Connecting...'
                           : _isConnected
-                              ? '⏹️ Disconnect'
-                              : '🔗 Connect',
+                          ? '⏹️ Disconnect'
+                          : '🔗 Connect',
                       style: const TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.bold,
@@ -667,7 +709,9 @@ class _ViewerScreenState extends State<ViewerScreen> {
                 ),
               ),
               // Show connecting message if connecting or connected but no stream yet
-              if ((_isConnecting || _isConnected) && (_remoteStream == null || _remoteRenderer?.srcObject == null)) ...[
+              if ((_isConnecting || _isConnected) &&
+                  (_remoteStream == null ||
+                      _remoteRenderer?.srcObject == null)) ...[
                 const SizedBox(height: 20),
                 Card(
                   elevation: 3,
@@ -740,11 +784,13 @@ class _ViewerScreenState extends State<ViewerScreen> {
                                   onTap: () {
                                     Navigator.of(context).push(
                                       MaterialPageRoute(
-                                        builder: (context) => FullscreenRemoteControl(
-                                          renderer: _remoteRenderer!,
-                                          webrtcService: _webrtcService,
-                                          remoteControlEnabled: _remoteControlEnabled,
-                                        ),
+                                        builder: (context) =>
+                                            FullscreenRemoteControl(
+                                              renderer: _remoteRenderer!,
+                                              webrtcService: _webrtcService,
+                                              remoteControlEnabled:
+                                                  _remoteControlEnabled,
+                                            ),
                                       ),
                                     );
                                   },
@@ -787,7 +833,9 @@ class _ViewerScreenState extends State<ViewerScreen> {
                             key: _videoContainerKey,
                             height: 350,
                             color: Colors.black,
-                            child: _remoteRenderer != null && _remoteRenderer!.srcObject != null
+                            child:
+                                _remoteRenderer != null &&
+                                    _remoteRenderer!.srcObject != null
                                 ? RTCVideoView(
                                     _remoteRenderer!,
                                     mirror: false,

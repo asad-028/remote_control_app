@@ -1,7 +1,12 @@
-import 'dart:io';
+import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart'
     show Clipboard, ClipboardData, HapticFeedback, MethodChannel;
+
+// Conditional import for web
+import 'web_touch_helper_stub.dart'
+    if (dart.library.html) 'web_touch_helper.dart' as web_helper;
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:uuid/uuid.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -42,29 +47,47 @@ class _HostScreenState extends State<HostScreen> {
             state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
           if (!_isStopping && _isSharing && mounted) {
             // Check if it was a graceful disconnect from the other side (handled via status listener usually)
-            // But if we get here and connection ID is still active, show error
+            // But if we get here and connection ID is still active, we might want to reset
             // We'll delay slightly to let status listener fire if it was graceful
-            Future.delayed(const Duration(milliseconds: 500), () {
-              if (mounted && _isSharing && !_isStopping) {
-                _stopSharing(isError: true);
-                showDialog(
-                  context: context,
-                  barrierDismissible: false,
-                  builder: (context) => AlertDialog(
-                    title: const Text('Connection Lost'),
-                    content: const Text(
-                      'The connection to the viewer has been lost.',
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        child: const Text('OK'),
-                      ),
-                    ],
-                  ),
-                );
-              }
-            });
+            print(
+              '[HOST] Connection state: $state. Waiting for status update or reconnect.',
+            );
+          }
+        }
+      },
+      onStatusChange: (status) {
+        if (mounted) {
+          // Only react to "ended" if we are actually sharing and not stopping
+          // And ignore if we JUST reset it (though reset sets it to 'waiting')
+          if ((status == 'ended' || status == 'disconnected') &&
+              _isSharing &&
+              !_isStopping) {
+            print(
+              '[HOST] Viewer ended connection. Resetting for new connection...',
+            );
+
+            _webrtcService
+                .resetForNewConnection(
+                  remoteControlEnabled: _allowRemoteControl,
+                )
+                .then((_) {
+                  if (mounted) {
+                    ErrorHandler.showInfo(
+                      context,
+                      'Viewer disconnected. Waiting for new connection...',
+                      duration: const Duration(seconds: 3),
+                    );
+                  }
+                })
+                .catchError((e) {
+                  print('[HOST] Error resetting connection: $e');
+                  if (mounted) {
+                    ErrorHandler.showError(
+                      context,
+                      'Error resetting connection: $e',
+                    );
+                  }
+                });
           }
         }
       },
@@ -103,7 +126,7 @@ class _HostScreenState extends State<HostScreen> {
   }
 
   Future<void> _checkAccessibilityService() async {
-    if (!Platform.isAndroid) return;
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
 
     try {
       final enabled = await _touchChannel.invokeMethod<bool>(
@@ -144,7 +167,48 @@ class _HostScreenState extends State<HostScreen> {
     print('[HOST] Tap at relative position: ($x, $y)');
 
     try {
-      if (Platform.isAndroid) {
+      if (kIsWeb) {
+        // Web platform - use JavaScript to simulate clicks
+        try {
+          // Get screen dimensions from JavaScript
+          final dimensions = await web_helper.WebTouchHelper.getScreenDimensions();
+          
+          final screenWidth = dimensions['width']?.toDouble() ?? 1920.0;
+          final screenHeight = dimensions['height']?.toDouble() ?? 1080.0;
+          
+          // Convert relative coordinates to absolute screen coordinates
+          final absoluteX = (x * screenWidth).toInt();
+          final absoluteY = (y * screenHeight).toInt();
+          
+          print('[HOST] Web: Injecting tap at absolute position: ($absoluteX, $absoluteY)');
+          print('[HOST] Web: Screen dimensions: ${screenWidth}x$screenHeight');
+          
+          // Call JavaScript function to simulate click
+          final result = await web_helper.WebTouchHelper.simulateClick(absoluteX, absoluteY);
+          
+          if (result) {
+            print('[HOST] Web: Tap injected successfully');
+          } else {
+            print('[HOST] Web: Tap injection failed or function not available');
+            if (mounted) {
+              ErrorHandler.showInfo(
+                context,
+                'Touch injection may not work on all web pages due to browser security restrictions.',
+                duration: const Duration(seconds: 3),
+              );
+            }
+          }
+        } catch (e) {
+          print('[HOST] Web: Error injecting tap: $e');
+          if (mounted) {
+            ErrorHandler.showInfo(
+              context,
+              'Web touch control: $e',
+              duration: const Duration(seconds: 3),
+            );
+          }
+        }
+      } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
         // Check if accessibility service is enabled
         final enabled = await _touchChannel.invokeMethod<bool>(
           'checkAccessibilityEnabled',
@@ -198,7 +262,7 @@ class _HostScreenState extends State<HostScreen> {
             ErrorHandler.showError(context, 'Failed to inject tap: $e');
           }
         }
-      } else if (Platform.isIOS) {
+      } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
         // iOS implementation would go here
         print('[HOST] iOS touch injection not yet implemented');
       }
@@ -216,7 +280,35 @@ class _HostScreenState extends State<HostScreen> {
     print('[HOST] Drag at ($x, $y) with delta ($deltaX, $deltaY)');
 
     try {
-      if (Platform.isAndroid) {
+      if (kIsWeb) {
+        // Web platform - use JavaScript to simulate drag
+        try {
+          // Get screen dimensions from JavaScript
+          final dimensions = await web_helper.WebTouchHelper.getScreenDimensions();
+          
+          final screenWidth = dimensions['width']?.toDouble() ?? 1920.0;
+          final screenHeight = dimensions['height']?.toDouble() ?? 1080.0;
+          
+          final startX = (x * screenWidth).toInt();
+          final startY = (y * screenHeight).toInt();
+          final endX = ((x + deltaX) * screenWidth).toInt();
+          final endY = ((y + deltaY) * screenHeight).toInt();
+          
+          print('[HOST] Web: Injecting drag from ($startX, $startY) to ($endX, $endY)');
+          print('[HOST] Web: Screen dimensions: ${screenWidth}x$screenHeight');
+          
+          // Call JavaScript function to simulate drag
+          final result = await web_helper.WebTouchHelper.simulateDrag(startX, startY, endX, endY);
+          
+          if (result) {
+            print('[HOST] Web: Drag injected successfully');
+          } else {
+            print('[HOST] Web: Drag injection failed or function not available');
+          }
+        } catch (e) {
+          print('[HOST] Web: Error injecting drag: $e');
+        }
+      } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
         // Get ACTUAL device screen dimensions
         final screenDimensions = await _touchChannel.invokeMethod<Map>(
           'getScreenDimensions',
@@ -241,7 +333,7 @@ class _HostScreenState extends State<HostScreen> {
           'endY': endY,
         });
         print('[HOST] Drag injected successfully');
-      } else if (Platform.isIOS) {
+      } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
         print('[HOST] iOS drag injection not yet implemented');
       }
     } catch (e) {
@@ -253,7 +345,40 @@ class _HostScreenState extends State<HostScreen> {
     print('[HOST] Scroll with delta ($deltaX, $deltaY)');
 
     try {
-      if (Platform.isAndroid) {
+      if (kIsWeb) {
+        // Web platform - use JavaScript to simulate scroll
+        try {
+          // Get screen dimensions from JavaScript
+          final dimensions = await web_helper.WebTouchHelper.getScreenDimensions();
+          
+          final screenWidth = dimensions['width']?.toDouble() ?? 1920.0;
+          final screenHeight = dimensions['height']?.toDouble() ?? 1080.0;
+          
+          final centerX = (screenWidth / 2).toInt();
+          final centerY = (screenHeight / 2).toInt();
+          final scrollX = (deltaX * screenWidth).toInt();
+          final scrollY = (deltaY * screenHeight).toInt();
+          
+          print('[HOST] Web: Injecting scroll at center ($centerX, $centerY) with delta ($scrollX, $scrollY)');
+          
+          // For scroll, we simulate a drag gesture
+          final startX = centerX;
+          final startY = centerY;
+          final endX = centerX + scrollX;
+          final endY = centerY + scrollY;
+          
+          // Call JavaScript function to simulate drag (for scroll)
+          final result = await web_helper.WebTouchHelper.simulateDrag(startX, startY, endX, endY);
+          
+          if (result) {
+            print('[HOST] Web: Scroll injected successfully');
+          } else {
+            print('[HOST] Web: Scroll injection failed or function not available');
+          }
+        } catch (e) {
+          print('[HOST] Web: Error injecting scroll: $e');
+        }
+      } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
         // Get ACTUAL device screen dimensions
         final screenDimensions = await _touchChannel.invokeMethod<Map>(
           'getScreenDimensions',
@@ -280,7 +405,7 @@ class _HostScreenState extends State<HostScreen> {
           'deltaY': scrollY,
         });
         print('[HOST] Scroll injected successfully');
-      } else if (Platform.isIOS) {
+      } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
         print('[HOST] iOS scroll injection not yet implemented');
       }
     } catch (e) {
@@ -299,7 +424,7 @@ class _HostScreenState extends State<HostScreen> {
   Future<void> _startSharing() async {
     try {
       // Request notification permission for Android 13+ before starting screen sharing
-      if (Platform.isAndroid) {
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
         try {
           final status = await Permission.notification.request();
           if (status.isDenied || status.isPermanentlyDenied) {
@@ -321,7 +446,7 @@ class _HostScreenState extends State<HostScreen> {
       // Retrieve or generate static connection ID
       final prefs = await SharedPreferences.getInstance();
       String? storedId = prefs.getString('static_connection_id');
-      
+
       if (storedId == null) {
         final uuid = const Uuid();
         storedId = uuid.v4().substring(0, 8).toUpperCase();
@@ -330,7 +455,7 @@ class _HostScreenState extends State<HostScreen> {
       } else {
         print('[HOST] Loaded existing static connection ID: $storedId');
       }
-      
+
       _connectionId = storedId;
 
       _connectionId = storedId;
@@ -347,24 +472,12 @@ class _HostScreenState extends State<HostScreen> {
       }
 
       // Set connection ID and initialize signaling
-      _webrtcService.setConnectionId(_connectionId!, isHost: true);
+      // Initialize WebRTC first so PeerConnection is ready for any immediate signals
       await _webrtcService.initialize();
+      await _webrtcService.setConnectionId(_connectionId!, isHost: true);
 
-      // Listen for status changes (to detect if viewer disconnects gracefully)
-      FirebaseSignalingService.listen(_connectionId!).listen((event) {
-        if (event['type'] == 'status' && mounted) {
-          final status = event['data'] as String;
-          // Only react to "ended" if we are actually sharing and not stopping
-          // And ignore if we JUST reset it (though reset sets it to 'waiting')
-          if ((status == 'ended' || status == 'disconnected') &&
-              _isSharing &&
-              !_isStopping) {
-            print('[HOST] Viewer ended connection');
-            _stopSharing(isError: false);
-            ErrorHandler.showInfo(context, 'Viewer disconnected.');
-          }
-        }
-      });
+      // Status listening is now handled by WebRTCService callback initialization
+      // This prevents conflicting listeners on the same StreamController
 
       // Ensure renderer is initialized and not disposed
       if (_localRenderer == null) {
@@ -441,7 +554,7 @@ class _HostScreenState extends State<HostScreen> {
     } catch (e) {
       // Disable Wakelock if start fails
       await WakelockPlus.disable();
-      
+
       setState(() {
         _isSharing = false;
         _connectionId = null;
@@ -596,74 +709,137 @@ class _HostScreenState extends State<HostScreen> {
                           ),
                         ),
                         const SizedBox(height: 20),
-                        Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            color: Colors.grey.shade100,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text(
-                              '🎮 Allow Remote Control',
-                              style: TextStyle(fontWeight: FontWeight.w600),
+                        // Remote Control Toggle - Available on all platforms
+                        ...[
+                          Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: Colors.grey.shade100,
+                              borderRadius: BorderRadius.circular(12),
                             ),
-                            subtitle: Text(
-                              _allowRemoteControl ? 'Enabled' : 'Disabled',
-                              style: TextStyle(
-                                color: _allowRemoteControl
-                                    ? Colors.green.shade700
-                                    : Colors.grey.shade600,
-                                fontWeight: FontWeight.w500,
+                            child: SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text(
+                                '🎮 Allow Remote Control',
+                                style: TextStyle(fontWeight: FontWeight.w600),
+                              ),
+                              subtitle: Text(
+                                _allowRemoteControl ? 'Enabled' : 'Disabled',
+                                style: TextStyle(
+                                  color: _allowRemoteControl
+                                      ? Colors.green.shade700
+                                      : Colors.grey.shade600,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              value: _allowRemoteControl,
+                              onChanged: (value) async {
+                                HapticFeedback.lightImpact();
+                                setState(() {
+                                  _allowRemoteControl = value;
+                                });
+                                // Update Firebase with remote control setting
+                                if (_connectionId != null) {
+                                  await FirebaseSignalingService.setRemoteControlEnabled(
+                                    _connectionId!,
+                                    value,
+                                  );
+                                }
+                                // Check accessibility service when enabling remote control (Android only)
+                                if (value &&
+                                    !kIsWeb &&
+                                    defaultTargetPlatform ==
+                                        TargetPlatform.android) {
+                                  await _checkAccessibilityService();
+                                }
+                                // For web, show info about browser limitations
+                                if (value && kIsWeb && mounted) {
+                                  ErrorHandler.showInfo(
+                                    context,
+                                    'Web remote control uses JavaScript. It works best on the same page you\'re sharing.',
+                                    duration: const Duration(seconds: 4),
+                                  );
+                                }
+                              },
+                            ),
+                          ),
+                          if (_allowRemoteControl) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: Colors.orange.shade50,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: Colors.orange.shade200,
+                                  width: 1,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.warning_amber_rounded,
+                                    color: Colors.orange.shade700,
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Only enable remote control for people you trust. They will be able to click and interact with your screen.',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.orange.shade900,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            value: _allowRemoteControl,
-                            onChanged: (value) async {
-                              HapticFeedback.lightImpact();
-                              setState(() {
-                                _allowRemoteControl = value;
-                              });
-                              // Update Firebase with remote control setting
-                              if (_connectionId != null) {
-                                await FirebaseSignalingService.setRemoteControlEnabled(
-                                  _connectionId!,
-                                  value,
-                                );
-                              }
-                              // Check accessibility service when enabling remote control
-                              if (value && Platform.isAndroid) {
-                                await _checkAccessibilityService();
-                              }
-                            },
-                          ),
-                        ),
-                        if (_allowRemoteControl) ...[
-                          const SizedBox(height: 12),
+                          ],
+                        ],
+                        // Web Platform Info - Remote control available with limitations
+                        if (kIsWeb) ...[
                           Container(
-                            padding: const EdgeInsets.all(12),
+                            padding: const EdgeInsets.all(16),
                             decoration: BoxDecoration(
-                              color: Colors.orange.shade50,
-                              borderRadius: BorderRadius.circular(8),
+                              color: Colors.blue.shade50,
+                              borderRadius: BorderRadius.circular(12),
                               border: Border.all(
-                                color: Colors.orange.shade200,
+                                color: Colors.blue.shade200,
                                 width: 1,
                               ),
                             ),
                             child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Icon(
-                                  Icons.warning_amber_rounded,
-                                  color: Colors.orange.shade700,
-                                  size: 20,
+                                  Icons.info_outline,
+                                  color: Colors.blue.shade700,
+                                  size: 24,
                                 ),
-                                const SizedBox(width: 8),
+                                const SizedBox(width: 12),
                                 Expanded(
-                                  child: Text(
-                                    'Only enable remote control for people you trust. They will be able to click and interact with your screen.',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: Colors.orange.shade900,
-                                    ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Web Remote Control',
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.blue.shade900,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Remote control is available on web using JavaScript. It works best when sharing the same page/tab. Browser security may limit functionality on some websites.',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.blue.shade800,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],

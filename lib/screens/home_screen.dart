@@ -1,10 +1,36 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
+import '../utils/permission_helper.dart';
 import 'host_screen.dart';
 import 'viewer_screen.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // Request permissions immediately when app starts (Home Screen loaded)
+    PermissionHelper.requestInitialPermissions();
+  }
+
+  String getPlatformName() {
+    if (kIsWeb) {
+      return 'Web';
+    } else if (defaultTargetPlatform == TargetPlatform.android) {
+      return 'Android';
+    } else if (defaultTargetPlatform == TargetPlatform.iOS) {
+      return 'iOS';
+    } else {
+      return 'Android'; // Default fallback
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -38,9 +64,9 @@ class HomeScreen extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    const Text(
-                      'Remote Android Control',
-                      style: TextStyle(
+                    Text(
+                      'Remote ${getPlatformName()} Control',
+                      style: const TextStyle(
                         fontSize: 28,
                         fontWeight: FontWeight.bold,
                         color: Colors.black87,
@@ -65,27 +91,30 @@ class HomeScreen extends StatelessWidget {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      _buildRoleCard(
-                        context,
-                        icon: Icons.tablet,
-                        title: 'Host (Android)',
-                        subtitle: 'Share your screen and allow remote control',
-                        gradient: [Colors.blue.shade400, Colors.blue.shade600],
-                        onTap: () {
-                          HapticFeedback.lightImpact();
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => const HostScreen(),
-                            ),
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 20),
+                      // Show HOST card only if not Web platform
+                      if (!kIsWeb) ...[
+                        _buildRoleCard(
+                          context,
+                          icon: Icons.tablet,
+                          title: 'Host (${getPlatformName()})',
+                          subtitle: 'Share your screen and allow remote control',
+                          gradient: [Colors.blue.shade400, Colors.blue.shade600],
+                          onTap: () {
+                            HapticFeedback.lightImpact();
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) => const HostScreen(),
+                              ),
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 20),
+                      ],
                       _buildRoleCard(
                         context,
                         icon: Icons.mobile_screen_share,
-                        title: 'Viewer (Android)',
+                        title: 'Viewer (${getPlatformName()})',
                         subtitle: 'Connect to and control a remote device',
                         gradient: [
                           Colors.green.shade400,

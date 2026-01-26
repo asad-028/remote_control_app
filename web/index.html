@@ -31,6 +31,242 @@
 
   <title>remote_control</title>
   <link rel="manifest" href="manifest.json">
+  <script>
+    // JavaScript bridge for web touch injection
+    // This allows Flutter to inject touch events when hosting from web
+    (function() {
+      // Wait for Flutter to be ready
+      window.addEventListener('flutter-initialized', function() {
+        console.log('Flutter initialized, setting up touch injection bridge');
+      });
+
+      // Function to simulate a click at coordinates
+      function simulateClick(x, y) {
+        try {
+          // Get the element at the specified coordinates
+          const element = document.elementFromPoint(x, y);
+          if (!element) {
+            console.warn('No element found at coordinates:', x, y);
+            return false;
+          }
+
+          // Create and dispatch mouse events
+          const events = ['mousedown', 'mouseup', 'click'];
+          events.forEach(eventType => {
+            const event = new MouseEvent(eventType, {
+              view: window,
+              bubbles: true,
+              cancelable: true,
+              clientX: x,
+              clientY: y,
+              button: 0
+            });
+            element.dispatchEvent(event);
+          });
+
+          // Also try touch events for mobile compatibility
+          const touchEvents = ['touchstart', 'touchend'];
+          touchEvents.forEach(eventType => {
+            const touch = new Touch({
+              identifier: Date.now(),
+              target: element,
+              clientX: x,
+              clientY: y,
+              radiusX: 2.5,
+              radiusY: 2.5,
+              rotationAngle: 10,
+              force: 0.5,
+            });
+            const touchEvent = new TouchEvent(eventType, {
+              cancelable: true,
+              bubbles: true,
+              touches: [touch],
+              targetTouches: [touch],
+              changedTouches: [touch]
+            });
+            element.dispatchEvent(touchEvent);
+          });
+
+          console.log('Simulated click at:', x, y);
+          return true;
+        } catch (e) {
+          console.error('Error simulating click:', e);
+          return false;
+        }
+      }
+
+      // Function to simulate a drag gesture
+      function simulateDrag(startX, startY, endX, endY) {
+        try {
+          const startElement = document.elementFromPoint(startX, startY);
+          if (!startElement) {
+            console.warn('No element found at start coordinates:', startX, startY);
+            return false;
+          }
+
+          // Mouse events for drag
+          const mouseDown = new MouseEvent('mousedown', {
+            view: window,
+            bubbles: true,
+            cancelable: true,
+            clientX: startX,
+            clientY: startY,
+            button: 0
+          });
+          startElement.dispatchEvent(mouseDown);
+
+          // Simulate movement
+          const steps = 10;
+          for (let i = 1; i <= steps; i++) {
+            const ratio = i / steps;
+            const currentX = startX + (endX - startX) * ratio;
+            const currentY = startY + (endY - startY) * ratio;
+            
+            const mouseMove = new MouseEvent('mousemove', {
+              view: window,
+              bubbles: true,
+              cancelable: true,
+              clientX: currentX,
+              clientY: currentY,
+              button: 0
+            });
+            document.dispatchEvent(mouseMove);
+          }
+
+          const endElement = document.elementFromPoint(endX, endY) || startElement;
+          const mouseUp = new MouseEvent('mouseup', {
+            view: window,
+            bubbles: true,
+            cancelable: true,
+            clientX: endX,
+            clientY: endY,
+            button: 0
+          });
+          endElement.dispatchEvent(mouseUp);
+
+          // Touch events for drag
+          const touchStart = new TouchEvent('touchstart', {
+            cancelable: true,
+            bubbles: true,
+            touches: [new Touch({
+              identifier: Date.now(),
+              target: startElement,
+              clientX: startX,
+              clientY: startY,
+              radiusX: 2.5,
+              radiusY: 2.5,
+              rotationAngle: 10,
+              force: 0.5,
+            })],
+            targetTouches: [new Touch({
+              identifier: Date.now(),
+              target: startElement,
+              clientX: startX,
+              clientY: startY,
+              radiusX: 2.5,
+              radiusY: 2.5,
+              rotationAngle: 10,
+              force: 0.5,
+            })],
+            changedTouches: [new Touch({
+              identifier: Date.now(),
+              target: startElement,
+              clientX: startX,
+              clientY: startY,
+              radiusX: 2.5,
+              radiusY: 2.5,
+              rotationAngle: 10,
+              force: 0.5,
+            })]
+          });
+          startElement.dispatchEvent(touchStart);
+
+          for (let i = 1; i <= steps; i++) {
+            const ratio = i / steps;
+            const currentX = startX + (endX - startX) * ratio;
+            const currentY = startY + (endY - startY) * ratio;
+            
+            const touchMove = new TouchEvent('touchmove', {
+              cancelable: true,
+              bubbles: true,
+              touches: [new Touch({
+                identifier: Date.now(),
+                target: document.elementFromPoint(currentX, currentY) || startElement,
+                clientX: currentX,
+                clientY: currentY,
+                radiusX: 2.5,
+                radiusY: 2.5,
+                rotationAngle: 10,
+                force: 0.5,
+              })],
+              targetTouches: [new Touch({
+                identifier: Date.now(),
+                target: document.elementFromPoint(currentX, currentY) || startElement,
+                clientX: currentX,
+                clientY: currentY,
+                radiusX: 2.5,
+                radiusY: 2.5,
+                rotationAngle: 10,
+                force: 0.5,
+              })],
+              changedTouches: [new Touch({
+                identifier: Date.now(),
+                target: document.elementFromPoint(currentX, currentY) || startElement,
+                clientX: currentX,
+                clientY: currentY,
+                radiusX: 2.5,
+                radiusY: 2.5,
+                rotationAngle: 10,
+                force: 0.5,
+              })]
+            });
+            document.dispatchEvent(touchMove);
+          }
+
+          const touchEnd = new TouchEvent('touchend', {
+            cancelable: true,
+            bubbles: true,
+            touches: [],
+            targetTouches: [],
+            changedTouches: [new Touch({
+              identifier: Date.now(),
+              target: endElement,
+              clientX: endX,
+              clientY: endY,
+              radiusX: 2.5,
+              radiusY: 2.5,
+              rotationAngle: 10,
+              force: 0.5,
+            })]
+          });
+          endElement.dispatchEvent(touchEnd);
+
+          console.log('Simulated drag from:', startX, startY, 'to', endX, endY);
+          return true;
+        } catch (e) {
+          console.error('Error simulating drag:', e);
+          return false;
+        }
+      }
+
+      // Function to get screen dimensions
+      function getScreenDimensions() {
+        return {
+          width: window.innerWidth || document.documentElement.clientWidth || screen.width,
+          height: window.innerHeight || document.documentElement.clientHeight || screen.height
+        };
+      }
+
+      // Expose functions to Flutter via window object
+      window.webTouchInjection = {
+        simulateClick: simulateClick,
+        simulateDrag: simulateDrag,
+        getScreenDimensions: getScreenDimensions
+      };
+
+      console.log('Web touch injection bridge initialized');
+    })();
+  </script>
 </head>
 <body>
   <script src="flutter_bootstrap.js" async></script>

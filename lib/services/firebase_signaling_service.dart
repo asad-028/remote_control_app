@@ -78,17 +78,18 @@ class FirebaseSignalingService {
   }
 
   /// Reset connection for a new session (clears old signaling data)
-  static Future<void> resetConnection(String connectionId) async {
+  /// [remoteControlEnabled] optionally sets the initial remote control state
+  static Future<void> resetConnection(String connectionId, {bool remoteControlEnabled = false}) async {
     final connectionRef = _database.child('connections/$connectionId');
     await connectionRef.update({
       'offer': null,
       'answer': null,
       'iceCandidates': null,
-      'remoteControlEnabled': false,
+      'remoteControlEnabled': remoteControlEnabled,
       'status': 'waiting',
       'updatedAt': ServerValue.timestamp,
     });
-    print('[Firebase] Reset connection data for: $connectionId');
+    print('[Firebase] Reset connection data for: $connectionId (Remote Control: $remoteControlEnabled)');
   }
 
   /// Check if a connection ID is valid and available
@@ -144,14 +145,15 @@ class FirebaseSignalingService {
     });
   }
   
-  /// Add ICE candidate
-  static Future<void> addIceCandidate(String connectionId, RTCIceCandidate candidate) async {
+  /// Add ICE candidate with role ('host' or 'viewer')
+  static Future<void> addIceCandidate(String connectionId, RTCIceCandidate candidate, String role) async {
     final candidatesRef = _database.child('connections/$connectionId/iceCandidates');
     final candidateKey = candidatesRef.push().key;
     await candidatesRef.child(candidateKey!).set({
       'candidate': candidate.candidate,
       'sdpMid': candidate.sdpMid,
       'sdpMLineIndex': candidate.sdpMLineIndex,
+      'role': role,
       'timestamp': DateTime.now().millisecondsSinceEpoch,
     });
   }
@@ -264,6 +266,7 @@ class FirebaseSignalingService {
             'candidate': data['candidate'] as String,
             'sdpMid': data['sdpMid'] as String?,
             'sdpMLineIndex': data['sdpMLineIndex'] as int?,
+            'role': data['role'] as String?, // Pass role
           },
         });
       }
@@ -282,6 +285,7 @@ class FirebaseSignalingService {
                 'candidate': value['candidate'] as String,
                 'sdpMid': value['sdpMid'] as String?,
                 'sdpMLineIndex': value['sdpMLineIndex'] as int?,
+                'role': value['role'] as String?, // Pass role
               },
             });
           }
