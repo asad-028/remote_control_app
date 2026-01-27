@@ -57,15 +57,14 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         
-        // Start and Bind to Service early to be ready
+        // Bind to Service early to be ready for sync calls
         val intent = Intent(this, ScreenCaptureService::class.java)
-        // Start it (so it survives unbind)
+        // Eagerly start it as a regular foreground service (Android 14+ requirements)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(intent)
         } else {
             startService(intent)
         }
-        // Bind it (for synchronous calls)
         bindService(intent, connection, Context.BIND_AUTO_CREATE)
         
         // Screen capture channel
@@ -415,21 +414,31 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         // SYNCHRONOUS PROMOTION (Fixes Crash + Single Dialog)
+        // We intercept ANY RESULT_OK because plugin request codes are unknown.
+        // We use TWO methods to promote: Binding call AND explicit Intent (Nuclear Fix)
         if (resultCode == Activity.RESULT_OK) {
-             // We assume ANY 'OK' result might be the screen capture permission
-             // because we don't know the Plugin's internal request code.
-             // We try to promote the service synchronously here.
+             android.util.Log.i("MainActivity", "onActivityResult: RESULT_OK received. RequestCode=$requestCode")
              
-             android.util.Log.d("MainActivity", "Activity Result OK. Checking service binding...")
-             
+             // 1. Double-Start Strategy (Intent)
+             try {
+                val promoteIntent = Intent(this, ScreenCaptureService::class.java)
+                promoteIntent.action = ScreenCaptureService.ACTION_PROMOTE
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(promoteIntent)
+                } else {
+                    startService(promoteIntent)
+                }
+                android.util.Log.d("MainActivity", "Sent ACTION_PROMOTE intent to service")
+             } catch (e: Exception) {
+                android.util.Log.e("MainActivity", "Failed to send promotion intent: ${e.message}")
+             }
+
+             // 2. Binding Strategy (Synchronous call)
              if (screenCaptureService != null) {
-                 android.util.Log.d("MainActivity", "Service IS bound. Promoting to foreground synchronously.")
+                 android.util.Log.d("MainActivity", "Promoting via bound service call...")
                  screenCaptureService!!.enableMediaProjectionForeground()
              } else {
-                 android.util.Log.e("MainActivity", "CRITICAL WARNING: Activity Result OK but Service NOT bound! This will likely cause a crash on Android 14+.")
-                 // Attempt to re-bind or start - though it might be too late for this specific capture request depending on timing
-                 val intent = Intent(this, ScreenCaptureService::class.java)
-                 bindService(intent, connection, Context.BIND_AUTO_CREATE)
+                 android.util.Log.e("MainActivity", "Service NOT bound in onActivityResult!")
              }
         }
         

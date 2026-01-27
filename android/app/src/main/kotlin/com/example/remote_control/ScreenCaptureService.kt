@@ -29,63 +29,57 @@ class ScreenCaptureService : Service() {
      */
     fun enableMediaProjectionForeground() {
          try {
+             android.util.Log.d("ScreenCaptureService", "Promoting service to MEDIA_PROJECTION type. SDK: ${Build.VERSION.SDK_INT}")
              if (Build.VERSION.SDK_INT >= 29) {
                  val notification = createNotification()
                  val type = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
                  androidx.core.app.ServiceCompat.startForeground(this, 1, notification, type)
-                 android.util.Log.d("ScreenCaptureService", "Service promoted to MEDIA_PROJECTION type via Binding")
+                 android.util.Log.i("ScreenCaptureService", "SUCCESS: Service promoted to MEDIA_PROJECTION type")
+             } else {
+                 android.util.Log.d("ScreenCaptureService", "Legacy SDK (<29), no special type needed")
              }
          } catch (e: Exception) {
-             android.util.Log.e("ScreenCaptureService", "Failed to promote service: ${e.message}", e)
-             // If we fail here (e.g. no permission yet), it will crash later anyway.
+             android.util.Log.e("ScreenCaptureService", "CRITICAL ERROR: Failed to promote service: ${e.message}", e)
          }
     }
 
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
-            android.util.Log.d("ScreenCaptureService", "onStartCommand called, SDK: ${Build.VERSION.SDK_INT}")
+            val action = intent?.action
+            android.util.Log.d("ScreenCaptureService", "onStartCommand: action=$action, SDK=${Build.VERSION.SDK_INT}")
             
+            if (action == ACTION_PROMOTE) {
+                enableMediaProjectionForeground()
+                return START_NOT_STICKY
+            }
+
             val notification = createNotification()
             
+            // Start as a regular foreground service first to satisfy OS requirements
             if (Build.VERSION.SDK_INT >= 29) {
-                 // API 29+ (Android 10+)
-                 // For Android 14+ (API 34), mediaProjection type is MANDATORY.
-                 // We apply it for API 29+ generally as good practice if defined in manifest
                  try {
-                     // Using fully qualified name for the type to ensure it compiles
-                     val type = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-                     androidx.core.app.ServiceCompat.startForeground(this, 1, notification, type)
-                     android.util.Log.d("ScreenCaptureService", "Foreground service started with MEDIA_PROJECTION type (ServiceCompat)")
-                 } catch (e: Exception) {
-                     android.util.Log.e("ScreenCaptureService", "Failed to start with MEDIA_PROJECTION type: ${e.message}", e)
-                     // If we are on Android 14+, failing here means we WILL crash later.
-                     // But we try fallback just in case the error was minor.
-                     if (Build.VERSION.SDK_INT >= 34) {
-                         android.util.Log.e("ScreenCaptureService", "CRITICAL WARNING: Android 14+ requires typed foreground service. Proceeding with fallback but crash is likely.")
-                     }
                      startForeground(1, notification)
+                     android.util.Log.d("ScreenCaptureService", "Foreground service started (initial)")
+                 } catch (e: Exception) {
+                     android.util.Log.e("ScreenCaptureService", "Failed to start initial foreground service: ${e.message}", e)
                  }
                  
                  // Notify MainActivity that service is ready
                  val broadcastIntent = Intent("com.example.remote_control.SCREEN_CAPTURE_SERVICE_READY")
-                 // Add package name to ensure explicit broadcast (safer)
                  broadcastIntent.setPackage(packageName)
                  sendBroadcast(broadcastIntent)
-                 android.util.Log.d("ScreenCaptureService", "Broadcast sent: SCREEN_CAPTURE_SERVICE_READY")
                  
             } else {
-                // Pre-Android 10
                 startForeground(1, notification)
                 android.util.Log.d("ScreenCaptureService", "Foreground service started (legacy)")
                 
-                // Notify MainActivity that service is ready
                 val broadcastIntent = Intent("com.example.remote_control.SCREEN_CAPTURE_SERVICE_READY")
                 broadcastIntent.setPackage(packageName)
                 sendBroadcast(broadcastIntent)
             }
         } catch (e: Exception) {
-            android.util.Log.e("ScreenCaptureService", "CRITICAL: Error starting foreground service: ${e.message}", e)
+            android.util.Log.e("ScreenCaptureService", "CRITICAL: Error in onStartCommand: ${e.message}", e)
         }
         return START_NOT_STICKY
     }
@@ -135,6 +129,7 @@ class ScreenCaptureService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "screen_capture_channel"
+        const val ACTION_PROMOTE = "com.example.remote_control.ACTION_PROMOTE_SERVICE"
     }
 }
 

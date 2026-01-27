@@ -52,6 +52,11 @@ class _ViewerScreenState extends State<ViewerScreen> {
           // Set the renderer srcObject
           if (_remoteRenderer != null && mounted) {
             try {
+              if (_remoteRenderer!.srcObject != null && _remoteRenderer!.srcObject?.id != stream.id) {
+                print('[VIEWER] Clearing old srcObject before setting new stream');
+                _remoteRenderer!.srcObject = null;
+              }
+              
               print('[VIEWER] Setting remote renderer srcObject');
               _remoteRenderer!.srcObject = stream;
               // Minimal delay for renderer to initialize

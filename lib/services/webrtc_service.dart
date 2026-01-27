@@ -219,6 +219,7 @@ class WebRTCService {
         {'urls': 'stun:stun.l.google.com:19302'},
         {'urls': 'stun:stun1.l.google.com:19302'},
       ],
+      'sdpSemantics': 'unified-plan',
     };
 
     _peerConnection = await createPeerConnection(configuration);
@@ -418,7 +419,7 @@ class WebRTCService {
         // On Android: Uses MediaProjection API
         // On iOS: Uses ReplayKit
 
-        // CRITICAL: For Android 16+, the foreground service MUST be running
+        // CRITICAL: For Android 16+ (and 14+ best practice), the foreground service MUST be running
         // when MediaProjection.start() is called (which happens in startCapture).
         // We start the service BEFORE getDisplayMedia so it's ready when needed.
         if (defaultTargetPlatform == TargetPlatform.android) {
@@ -522,9 +523,11 @@ class WebRTCService {
       _localStream = stream;
 
       // Add tracks to peer connection
-      _localStream!.getTracks().forEach((track) {
-        _peerConnection!.addTrack(track, _localStream!);
-      });
+      // For Unified Plan, we can use addTrack or addTransceiver
+      for (var track in _localStream!.getTracks()) {
+        print('[WebRTC] Adding track: ${track.kind} (${track.id}) to peer connection');
+        await _peerConnection!.addTrack(track, _localStream!);
+      }
 
       return _localStream!;
     } catch (e) {
@@ -658,9 +661,9 @@ class WebRTCService {
     // 4. Add existing local stream tracks to new PC
     if (_localStream != null) {
       print('[WebRTC] Re-adding local stream tracks to new peer connection');
-      _localStream!.getTracks().forEach((track) {
-        _peerConnection!.addTrack(track, _localStream!);
-      });
+      for (var track in _localStream!.getTracks()) {
+        await _peerConnection!.addTrack(track, _localStream!);
+      }
     }
 
     // 5. Reset Firebase state and Create new Offer
