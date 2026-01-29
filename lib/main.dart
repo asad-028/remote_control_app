@@ -22,11 +22,13 @@ void main() async {
     // Continue even if Firebase fails (for development)
   }
 
-  // Set preferred orientations (not supported on web)
+  // Allow all orientations for better device support
   if (!kIsWeb) {
     SystemChrome.setPreferredOrientations([
       DeviceOrientation.portraitUp,
       DeviceOrientation.portraitDown,
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
     ]);
   }
 

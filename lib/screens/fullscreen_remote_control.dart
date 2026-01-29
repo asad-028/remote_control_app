@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 import '../services/webrtc_service.dart';
 
 class FullscreenRemoteControl extends StatefulWidget {
@@ -20,10 +21,15 @@ class FullscreenRemoteControl extends StatefulWidget {
       _FullscreenRemoteControlState();
 }
 
-class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
+class _FullscreenRemoteControlState extends State<FullscreenRemoteControl>
+    with WidgetsBindingObserver {
+  bool _isAppInForeground = true;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    
     // Set fullscreen mode
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     SystemChrome.setPreferredOrientations([
@@ -31,6 +37,9 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
       DeviceOrientation.landscapeLeft,
       DeviceOrientation.landscapeRight,
     ]);
+
+    // Enable wakelock to keep screen on and prevent sleep
+    _enableWakelock();
 
     // Listen for resize events
     widget.renderer.onResize = () {
@@ -44,21 +53,73 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
     };
   }
 
+  Future<void> _enableWakelock() async {
+    try {
+      await WakelockPlus.enable();
+      print('[FULLSCREEN] Wakelock enabled');
+    } catch (e) {
+      print('[FULLSCREEN] Error enabling wakelock: $e');
+    }
+  }
+
+  Future<void> _disableWakelock() async {
+    try {
+      await WakelockPlus.disable();
+      print('[FULLSCREEN] Wakelock disabled');
+    } catch (e) {
+      print('[FULLSCREEN] Error disabling wakelock: $e');
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _isAppInForeground = true;
+        print('[FULLSCREEN] App resumed - touch should work');
+        // Re-enable wakelock when app comes to foreground
+        _enableWakelock();
+        // Ensure fullscreen mode is still active
+        SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+        break;
+      case AppLifecycleState.paused:
+        _isAppInForeground = false;
+        print('[FULLSCREEN] App paused - touch may not work');
+        break;
+      case AppLifecycleState.inactive:
+        print('[FULLSCREEN] App inactive');
+        break;
+      case AppLifecycleState.detached:
+        print('[FULLSCREEN] App detached');
+        break;
+      case AppLifecycleState.hidden:
+        _isAppInForeground = false;
+        print('[FULLSCREEN] App hidden - touch may not work');
+        break;
+    }
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    
+    // Disable wakelock
+    _disableWakelock();
+    
     // Restore system UI
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     super.dispose();
   }
-
   void _handleTap(TapDownDetails details, Size screenSize) {
-    if (!widget.remoteControlEnabled) {
-      print('[FULLSCREEN] Remote control is disabled - ignoring tap');
-      return;
-    }
+    if (!widget.remoteControlEnabled) return;
+    if (!_isAppInForeground) return;
 
-    // Get video dimensions
+    final localX = details.localPosition.dx;
+    final localY = details.localPosition.dy;
+
     // Get video dimensions
     double? videoWidth;
     double? videoHeight;
@@ -67,9 +128,7 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
       videoWidth = widget.renderer.videoWidth.toDouble();
       videoHeight = widget.renderer.videoHeight.toDouble();
     } else {
-      final videoTrack = widget.renderer.srcObject
-          ?.getVideoTracks()
-          .firstOrNull;
+      final videoTrack = widget.renderer.srcObject?.getVideoTracks().firstOrNull;
       if (videoTrack != null) {
         final settings = videoTrack.getSettings();
         videoWidth = (settings['width'] as num?)?.toDouble();
@@ -80,10 +139,7 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
     double relativeX;
     double relativeY;
 
-    if (videoWidth != null &&
-        videoHeight != null &&
-        videoWidth > 0 &&
-        videoHeight > 0) {
+    if (videoWidth != null && videoHeight != null && videoWidth > 0 && videoHeight > 0) {
       final videoAspectRatio = videoWidth / videoHeight;
       final containerAspectRatio = screenSize.width / screenSize.height;
 
@@ -106,35 +162,29 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
         leftOffset = (screenSize.width - displayWidth) / 2;
       }
 
-      final localX = details.localPosition.dx;
-      final localY = details.localPosition.dy;
-
       // Check if tap is inside the video area
       if (localX < leftOffset ||
           localX > leftOffset + displayWidth ||
           localY < topOffset ||
           localY > topOffset + displayHeight) {
-        print('[FULLSCREEN] Tap detected in black bars - ignoring');
+        print('[FULLSCREEN] Tap in black bars - ignored. Local: ($localX, $localY), Bounds: L$leftOffset, T$topOffset, W$displayWidth, H$displayHeight');
         return;
       }
 
-      // Calculate relative coordinates based on the display video area
+      // Calculate relative coordinates (0.0 to 1.0)
       relativeX = (localX - leftOffset) / displayWidth;
       relativeY = (localY - topOffset) / displayHeight;
-
-      print('[FULLSCREEN] Tap relative to video: ($relativeX, $relativeY)');
     } else {
-      // Fallback if settings are missing
-      relativeX = details.localPosition.dx / screenSize.width;
-      relativeY = details.localPosition.dy / screenSize.height;
-      print(
-        '[FULLSCREEN] Video dimensions missing, using full screen relative: ($relativeX, $relativeY)',
-      );
+      // Fallback
+      relativeX = localX / screenSize.width;
+      relativeY = localY / screenSize.height;
     }
 
-    // Clamp coordinates to be safe 0.0-1.0
+    // Clamp coordinates to be safe
     relativeX = relativeX.clamp(0.0, 1.0);
     relativeY = relativeY.clamp(0.0, 1.0);
+    
+    print('[FULLSCREEN] Sent Tap: Rel(${relativeX.toStringAsFixed(3)}, ${relativeY.toStringAsFixed(3)}) at Local(${localX.toInt()}, ${localY.toInt()}) on Screen(${screenSize.width.toInt()}x${screenSize.height.toInt()})');
 
     // Send control event
     widget.webrtcService.sendControlEvent({
@@ -144,18 +194,7 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
       'timestamp': DateTime.now().millisecondsSinceEpoch,
     });
 
-    // Haptic feedback
     HapticFeedback.mediumImpact();
-
-    // Show visual feedback
-    // ScaffoldMessenger.of(context).clearSnackBars(); // Clear previous to prevent stacking delay
-    // ScaffoldMessenger.of(context).showSnackBar(
-    //   SnackBar(
-    //     content: Text('Tap sent: (${(relativeX * 100).toStringAsFixed(0)}%, ${(relativeY * 100).toStringAsFixed(0)}%)'),
-    //     duration: const Duration(milliseconds: 300),
-    //     behavior: SnackBarBehavior.floating,
-    //   ),
-    // );
   }
 
   // Track drag state
@@ -164,6 +203,13 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
 
   void _onPanStart(DragStartDetails details, Size screenSize) {
     if (!widget.remoteControlEnabled) return;
+    
+    // Check if app is in foreground
+    if (!_isAppInForeground) {
+      print('[FULLSCREEN] App is in background - drag ignored');
+      return;
+    }
+    
     _dragStartLocal = details.localPosition;
     _dragCurrentLocal = details.localPosition;
   }
@@ -187,8 +233,9 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
   }
 
   void _sendDragEvent(Offset startLocal, Offset endLocal, Size screenSize) {
-    // 1. Get Video Properties (Precise Bounds Calculation)
-    // 1. Get Video Properties (Precise Bounds Calculation)
+    if (!widget.remoteControlEnabled || !_isAppInForeground) return;
+
+    // 1. Get Video Properties
     double? videoWidth;
     double? videoHeight;
 
@@ -196,9 +243,7 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
       videoWidth = widget.renderer.videoWidth.toDouble();
       videoHeight = widget.renderer.videoHeight.toDouble();
     } else {
-      final videoTrack = widget.renderer.srcObject
-          ?.getVideoTracks()
-          .firstOrNull;
+      final videoTrack = widget.renderer.srcObject?.getVideoTracks().firstOrNull;
       if (videoTrack != null) {
         final settings = videoTrack.getSettings();
         videoWidth = (settings['width'] as num?)?.toDouble();
@@ -211,72 +256,48 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
     double leftOffset = 0;
     double topOffset = 0;
 
-    if (videoWidth != null &&
-        videoHeight != null &&
-        videoWidth > 0 &&
-        videoHeight > 0) {
+    if (videoWidth != null && videoHeight != null && videoWidth > 0 && videoHeight > 0) {
       final videoAspectRatio = videoWidth / videoHeight;
       final containerAspectRatio = screenSize.width / screenSize.height;
 
       if (videoAspectRatio > containerAspectRatio) {
         displayWidth = screenSize.width;
         displayHeight = screenSize.width / videoAspectRatio;
-        leftOffset = 0;
         topOffset = (screenSize.height - displayHeight) / 2;
       } else {
         displayHeight = screenSize.height;
         displayWidth = screenSize.height * videoAspectRatio;
-        topOffset = 0;
         leftOffset = (screenSize.width - displayWidth) / 2;
       }
     }
 
-    // 2. Normalize Start
-    double relStartX = (startLocal.dx - leftOffset) / displayWidth;
-    double relStartY = (startLocal.dy - topOffset) / displayHeight;
+    // 2. Normalize and Clamp
+    double relStartX = ((startLocal.dx - leftOffset) / displayWidth).clamp(0.0, 1.0);
+    double relStartY = ((startLocal.dy - topOffset) / displayHeight).clamp(0.0, 1.0);
+    double relEndX = ((endLocal.dx - leftOffset) / displayWidth).clamp(0.0, 1.0);
+    double relEndY = ((endLocal.dy - topOffset) / displayHeight).clamp(0.0, 1.0);
 
-    // 3. Normalize End
-    double relEndX = (endLocal.dx - leftOffset) / displayWidth;
-    double relEndY = (endLocal.dy - topOffset) / displayHeight;
-
-    // 4. Calculate Delta
+    // 3. Calculate Normalized Delta
     double relDeltaX = relEndX - relStartX;
     double relDeltaY = relEndY - relStartY;
 
-    // 5. Filter tiny accidental drags (taps)
+    // 4. Filter tiny accidental drags
     final distance = (startLocal - endLocal).distance;
     if (distance < 10) {
-      print('[FULLSCREEN] Drag too small (tap?), ignoring');
+      print('[FULLSCREEN] Drag too small ($distance), ignoring');
       return;
     }
 
-    print(
-      '[FULLSCREEN] Sending Swipe (Drag): Start($relStartX, $relStartY) Delta($relDeltaX, $relDeltaY)',
-    );
-
-    // Clamp coordinates to valid video area (0.0 - 1.0)
-    // We allow start/end to be slightly outside if user dragged from specific points,
-    // but the host expects 0-1.
+    print('[FULLSCREEN] Sent Drag: Start(${relStartX.toStringAsFixed(3)}, ${relStartY.toStringAsFixed(3)}) -> End(${relEndX.toStringAsFixed(3)}, ${relEndY.toStringAsFixed(3)}) Delta(${relDeltaX.toStringAsFixed(3)}, ${relDeltaY.toStringAsFixed(3)})');
 
     widget.webrtcService.sendControlEvent({
       'type': 'drag',
-      'x': relStartX.clamp(0.0, 1.0),
-      'y': relStartY.clamp(0.0, 1.0),
+      'x': relStartX,
+      'y': relStartY,
       'deltaX': relDeltaX,
       'deltaY': relDeltaY,
       'timestamp': DateTime.now().millisecondsSinceEpoch,
     });
-
-    // HapticFeedback.lightImpact();
-
-    // ScaffoldMessenger.of(context).clearSnackBars();
-    // ScaffoldMessenger.of(context).showSnackBar(
-    //   const SnackBar(
-    //     content: Text('Swipe sent'),
-    //     duration: Duration(milliseconds: 300),
-    //     behavior: SnackBarBehavior.floating,
-    //   ),
-    //);
   }
 
   // Modified handleTap to use new bounds logic helper or keep as is?
@@ -284,29 +305,48 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final screenSize = Size(constraints.maxWidth, constraints.maxHeight);
+    // Get accurate screen size from MediaQuery (updates on rotation)
+    final mediaQuery = MediaQuery.of(context);
+    final screenSize = Size(mediaQuery.size.width, mediaQuery.size.height);
+    final isLandscape = screenSize.width > screenSize.height;
+    
+    return PopScope(
+      canPop: false,
+      onPopInvoked: (didPop) {
+        if (!didPop) {
+          Navigator.of(context).pop();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            // Use MediaQuery size for accurate dimensions that update on rotation
+            final actualScreenSize = Size(mediaQuery.size.width, mediaQuery.size.height);
+            final actualIsLandscape = actualScreenSize.width > actualScreenSize.height;
 
           return Stack(
             children: [
               // Full-screen gesture detector
               Positioned.fill(
                 child: GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  // Use onTapUp instead of onTapDown to better distinguish from Pan
-                  onTapUp: (details) {
-                    print('[FULLSCREEN] onTapUp triggered');
-                    _handleTap(
-                      TapDownDetails(localPosition: details.localPosition),
-                      screenSize,
-                    );
+                  behavior: HitTestBehavior.opaque,
+                  // Use onTapDown for immediate response
+                  onTapDown: (details) {
+                    print('[FULLSCREEN] onTapDown triggered at ${details.localPosition}');
+                    _handleTap(details, screenSize);
                   },
-                  onPanStart: (details) => _onPanStart(details, screenSize),
-                  onPanUpdate: (details) => _onPanUpdate(details, screenSize),
-                  onPanEnd: (details) => _onPanEnd(details, screenSize),
+                  onPanStart: (details) {
+                    print('[FULLSCREEN] onPanStart at ${details.localPosition}');
+                    _onPanStart(details, screenSize);
+                  },
+                  onPanUpdate: (details) {
+                    _onPanUpdate(details, screenSize);
+                  },
+                  onPanEnd: (details) {
+                    print('[FULLSCREEN] onPanEnd');
+                    _onPanEnd(details, screenSize);
+                  },
                   child: Container(color: Colors.transparent),
                 ),
               ),
@@ -361,6 +401,56 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
                 ),
               ),
 
+              // Warning banner when app is in background
+              if (!_isAppInForeground)
+                Positioned(
+                  top: MediaQuery.of(context).padding.top + 50,
+                  left: 0,
+                  right: 0,
+                  child: IgnorePointer(
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 16),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.orange.withOpacity(0.95),
+                        borderRadius: BorderRadius.circular(12),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.3),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(
+                            Icons.warning_amber_rounded,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text(
+                              'App is in background. Bring app to foreground for touch to work.',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+
               // Top bar controls - Partially interactive
               Positioned(
                 top: 0,
@@ -368,10 +458,10 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
                 right: 0,
                 child: Container(
                   padding: EdgeInsets.only(
-                    top: MediaQuery.of(context).padding.top + 10,
-                    left: 10,
-                    right: 10,
-                    bottom: 10,
+                    top: MediaQuery.of(context).padding.top + (isLandscape ? 8 : 10),
+                    left: isLandscape ? 16 : 10,
+                    right: isLandscape ? 16 : 10,
+                    bottom: isLandscape ? 8 : 10,
                   ),
                   child: Row(
                     children: [
@@ -465,6 +555,7 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl> {
           );
         },
       ),
+    ),
     );
   }
 }

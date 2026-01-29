@@ -84,15 +84,13 @@ class TouchAccessibilityService : AccessibilityService() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 Log.d(TAG, "Attempting to inject tap at ($x, $y)")
                 
-                // Create a small tap gesture - needs a tiny movement to register
+                // Create a tap gesture - no movement needed for a simple tap
                 val gesture = android.graphics.Path().apply {
                     moveTo(x.toFloat(), y.toFloat())
-                    // Add a tiny movement (1 pixel) to ensure the gesture is recognized
-                    lineTo(x.toFloat() + 1, y.toFloat() + 1)
                 }
                 
                 val stroke = android.accessibilityservice.GestureDescription.StrokeDescription(
-                    gesture, 0, 50 // 50ms duration for tap
+                    gesture, 0, 40 // 40ms duration for tap (fast but reliable)
                 )
                 
                 val gestureDescription = android.accessibilityservice.GestureDescription.Builder()
@@ -101,18 +99,16 @@ class TouchAccessibilityService : AccessibilityService() {
                 
                 val success = dispatchGesture(gestureDescription, object : GestureResultCallback() {
                     override fun onCompleted(gestureDescription: android.accessibilityservice.GestureDescription?) {
-                        Log.d(TAG, "✓ Tap gesture completed successfully at ($x, $y)")
+                        Log.d(TAG, "✓ Tap gesture completed at ($x, $y)")
                     }
                     
                     override fun onCancelled(gestureDescription: android.accessibilityservice.GestureDescription?) {
-                        Log.e(TAG, "✗ Tap gesture cancelled at ($x, $y)")
+                        Log.e(TAG, "✗ Tap gesture cancelled at ($x, $y) - check if screen is off or another gesture is in progress")
                     }
                 }, null)
                 
-                if (success) {
-                    Log.d(TAG, "Gesture dispatch returned true")
-                } else {
-                    Log.e(TAG, "Gesture dispatch returned false - gesture queue might be full")
+                if (!success) {
+                    Log.e(TAG, "✗ Gesture dispatch failed (returned false). Queue might be full or service state invalid.")
                 }
                 
                 success
@@ -143,11 +139,11 @@ class TouchAccessibilityService : AccessibilityService() {
                 
                 dispatchGesture(gestureDescription, object : GestureResultCallback() {
                     override fun onCompleted(gestureDescription: android.accessibilityservice.GestureDescription?) {
-                        Log.d(TAG, "Drag gesture completed from ($startX, $startY) to ($endX, $endY)")
+                        Log.d(TAG, "✓ Drag gesture completed from ($startX, $startY) to ($endX, $endY)")
                     }
                     
                     override fun onCancelled(gestureDescription: android.accessibilityservice.GestureDescription?) {
-                        Log.e(TAG, "Drag gesture cancelled")
+                        Log.e(TAG, "✗ Drag gesture cancelled from ($startX, $startY) to ($endX, $endY)")
                     }
                 }, null)
                 true

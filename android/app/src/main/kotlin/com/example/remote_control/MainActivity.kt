@@ -139,19 +139,27 @@ class MainActivity : FlutterActivity() {
                 return@setMethodCallHandler
             }
             if (call.method == "getScreenDimensions") {
-                val windowManager = getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager
-                val display = windowManager.defaultDisplay
+                // Use DisplayManager to get real metrics, more reliable in background than WindowManager/Activity display
+                val displayManager = applicationContext.getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager
+                val display = displayManager.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+                
                 val outMetrics = android.util.DisplayMetrics()
-                display.getRealMetrics(outMetrics)
+                display?.getRealMetrics(outMetrics) ?: run {
+                    // Final fallback
+                    val windowManager = applicationContext.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager
+                    windowManager.defaultDisplay.getRealMetrics(outMetrics)
+                }
                 
                 val screenWidth = outMetrics.widthPixels
                 val screenHeight = outMetrics.heightPixels
+                val rotation = display?.rotation ?: 0
                 
-                android.util.Log.d("TouchInjection", "Reporting screen dimensions: ${screenWidth}x${screenHeight}")
+                android.util.Log.d("TouchInjection", "Reporting real display metrics: ${screenWidth}x${screenHeight}, rotation: $rotation")
                 
                 result.success(mapOf(
                     "width" to screenWidth,
-                    "height" to screenHeight
+                    "height" to screenHeight,
+                    "rotation" to rotation
                 ))
                 return@setMethodCallHandler
             }

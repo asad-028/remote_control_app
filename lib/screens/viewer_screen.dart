@@ -559,6 +559,10 @@ class _ViewerScreenState extends State<ViewerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isTablet = screenWidth > 600;
+    final padding = isTablet ? 32.0 : 20.0;
+    
     return Scaffold(
       appBar: AppBar(
         title: const Text('💻 Viewer Mode'),
@@ -574,8 +578,15 @@ class _ViewerScreenState extends State<ViewerScreen> {
             colors: [Colors.green.shade50, Colors.white],
           ),
         ),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20.0),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            // For tablets, use centered layout with max width
+            if (isTablet) {
+              return Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: 900),
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.all(padding),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -827,32 +838,63 @@ class _ViewerScreenState extends State<ViewerScreen> {
                             ],
                           ),
                         ),
-                        GestureDetector(
-                          onTapDown: (details) {
-                            _handleRemoteControl(details);
+                        LayoutBuilder(
+                          builder: (context, constraints) {
+                            // Responsive video container height
+                            final screenHeight = MediaQuery.of(context).size.height;
+                            final screenWidth = MediaQuery.of(context).size.width;
+                            final isTablet = screenWidth > 600;
+                            final isLandscape = screenWidth > screenHeight;
+                            
+                            // Calculate responsive height
+                            double videoHeight;
+                            if (isTablet) {
+                              // Tablets: use 60% of screen height, min 400, max 600
+                              videoHeight = (screenHeight * 0.6).clamp(400.0, 600.0);
+                            } else if (isLandscape) {
+                              // Landscape phones: use 70% of screen height
+                              videoHeight = (screenHeight * 0.7).clamp(250.0, 400.0);
+                            } else {
+                              // Portrait phones: use 50% of screen height
+                              videoHeight = (screenHeight * 0.5).clamp(300.0, 450.0);
+                            }
+                            
+                            return GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTapDown: (details) {
+                                _handleRemoteControl(details);
+                              },
+                              onPanStart: (details) {
+                                // Track drag start
+                              },
+                              onPanUpdate: (details) {
+                                _handleRemoteDrag(details);
+                              },
+                              onPanEnd: (details) {
+                                // Drag ended
+                              },
+                              child: Container(
+                                key: _videoContainerKey,
+                                height: videoHeight,
+                                width: double.infinity,
+                                color: Colors.black,
+                                child:
+                                    _remoteRenderer != null &&
+                                        _remoteRenderer!.srcObject != null
+                                    ? RTCVideoView(
+                                        _remoteRenderer!,
+                                        mirror: false,
+                                        objectFit: RTCVideoViewObjectFit
+                                            .RTCVideoViewObjectFitContain,
+                                      )
+                                    : const Center(
+                                        child: CircularProgressIndicator(
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                              ),
+                            );
                           },
-                          onPanUpdate: (details) {
-                            _handleRemoteDrag(details);
-                          },
-                          child: Container(
-                            key: _videoContainerKey,
-                            height: 350,
-                            color: Colors.black,
-                            child:
-                                _remoteRenderer != null &&
-                                    _remoteRenderer!.srcObject != null
-                                ? RTCVideoView(
-                                    _remoteRenderer!,
-                                    mirror: false,
-                                    objectFit: RTCVideoViewObjectFit
-                                        .RTCVideoViewObjectFitContain,
-                                  )
-                                : const Center(
-                                    child: CircularProgressIndicator(
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                          ),
                         ),
                       ],
                     ),
@@ -944,8 +986,419 @@ class _ViewerScreenState extends State<ViewerScreen> {
                   ),
                 ],
               ],
-            ],
-          ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+            } else {
+              // For phones, use full width
+              return SingleChildScrollView(
+                padding: EdgeInsets.all(padding),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Card(
+                      elevation: 3,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(16),
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [Colors.white, Colors.green.shade50],
+                          ),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(20.0),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: Colors.green.shade100,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: const Icon(
+                                      Icons.desktop_windows,
+                                      color: Colors.green,
+                                      size: 24,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  const Expanded(
+                                    child: Text(
+                                      'Connect to Remote Device',
+                                      style: TextStyle(
+                                        fontSize: 22,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                'Get the connection ID from the host device. Enter the ID below and click "Connect".',
+                                style: TextStyle(
+                                  color: Colors.grey.shade700,
+                                  fontSize: 14,
+                                ),
+                              ),
+                              const SizedBox(height: 20),
+                              TextField(
+                                controller: _connectionIdController,
+                                decoration: InputDecoration(
+                                  labelText: 'Connection ID',
+                                  hintText: 'Enter connection ID',
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  prefixIcon: const Icon(Icons.link),
+                                  filled: true,
+                                  fillColor: Colors.grey.shade50,
+                                ),
+                                enabled: !_isConnected,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w500,
+                                  letterSpacing: 2,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    Material(
+                      elevation: 4,
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          gradient: LinearGradient(
+                            colors: _isConnecting
+                                ? [Colors.orange.shade600, Colors.orange.shade800]
+                                : _isConnected
+                                ? [Colors.red.shade600, Colors.red.shade800]
+                                : [Colors.green.shade600, Colors.green.shade800],
+                          ),
+                        ),
+                        child: ElevatedButton.icon(
+                          onPressed: _isConnecting
+                              ? null
+                              : () {
+                                  HapticFeedback.mediumImpact();
+                                  if (_isConnected) {
+                                    _disconnect(isError: false);
+                                  } else {
+                                    _connect();
+                                  }
+                                },
+                          icon: Icon(
+                            _isConnecting
+                                ? Icons.hourglass_empty
+                                : _isConnected
+                                ? Icons.stop
+                                : Icons.link,
+                          ),
+                          label: Text(
+                            _isConnecting
+                                ? '⏳ Connecting...'
+                                : _isConnected
+                                ? '⏹️ Disconnect'
+                                : '🔗 Connect',
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 18),
+                            backgroundColor: Colors.transparent,
+                            shadowColor: Colors.transparent,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    // Show connecting message if connecting or connected but no stream yet
+                    if ((_isConnecting || _isConnected) &&
+                        (_remoteStream == null ||
+                            _remoteRenderer?.srcObject == null)) ...[
+                      const SizedBox(height: 20),
+                      Card(
+                        elevation: 3,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(20.0),
+                          child: Column(
+                            children: [
+                              const CircularProgressIndicator(),
+                              const SizedBox(height: 16),
+                              Text(
+                                'Waiting for host to start sharing...',
+                                style: TextStyle(
+                                  color: Colors.grey.shade700,
+                                  fontSize: 16,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (_isConnected &&
+                        _remoteRenderer != null &&
+                        _remoteStream != null &&
+                        _remoteRenderer!.srcObject != null) ...[
+                      const SizedBox(height: 20),
+                      Card(
+                        elevation: 3,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(16),
+                          child: Column(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      Colors.green.shade600,
+                                      Colors.green.shade800,
+                                    ],
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.videocam,
+                                      size: 20,
+                                      color: Colors.white,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    const Text(
+                                      'Remote Screen',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 16,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    Material(
+                                      color: Colors.white.withOpacity(0.2),
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: InkWell(
+                                        onTap: () {
+                                          Navigator.of(context).push(
+                                            MaterialPageRoute(
+                                              builder: (context) =>
+                                                  FullscreenRemoteControl(
+                                                    renderer: _remoteRenderer!,
+                                                    webrtcService: _webrtcService,
+                                                    remoteControlEnabled:
+                                                        _remoteControlEnabled,
+                                                  ),
+                                            ),
+                                          );
+                                        },
+                                        borderRadius: BorderRadius.circular(8),
+                                        child: const Padding(
+                                          padding: EdgeInsets.all(8),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                Icons.fullscreen,
+                                                color: Colors.white,
+                                                size: 18,
+                                              ),
+                                              SizedBox(width: 4),
+                                              Text(
+                                                'Fullscreen',
+                                                style: TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              LayoutBuilder(
+                                builder: (context, constraints) {
+                                  // Responsive video container height
+                                  final screenHeight = MediaQuery.of(context).size.height;
+                                  final screenWidth = MediaQuery.of(context).size.width;
+                                  final isTablet = screenWidth > 600;
+                                  final isLandscape = screenWidth > screenHeight;
+                                  
+                                  // Calculate responsive height
+                                  double videoHeight;
+                                  if (isTablet) {
+                                    // Tablets: use 60% of screen height, min 400, max 600
+                                    videoHeight = (screenHeight * 0.6).clamp(400.0, 600.0);
+                                  } else if (isLandscape) {
+                                    // Landscape phones: use 70% of screen height
+                                    videoHeight = (screenHeight * 0.7).clamp(250.0, 400.0);
+                                  } else {
+                                    // Portrait phones: use 50% of screen height
+                                    videoHeight = (screenHeight * 0.5).clamp(300.0, 450.0);
+                                  }
+                                  
+                                  return GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTapDown: (details) {
+                                      _handleRemoteControl(details);
+                                    },
+                                    onPanStart: (details) {
+                                      // Track drag start
+                                    },
+                                    onPanUpdate: (details) {
+                                      _handleRemoteDrag(details);
+                                    },
+                                    onPanEnd: (details) {
+                                      // Drag ended
+                                    },
+                                    child: Container(
+                                      key: _videoContainerKey,
+                                      height: videoHeight,
+                                      width: double.infinity,
+                                      color: Colors.black,
+                                      child:
+                                          _remoteRenderer != null &&
+                                              _remoteRenderer!.srcObject != null
+                                          ? RTCVideoView(
+                                              _remoteRenderer!,
+                                              mirror: false,
+                                              objectFit: RTCVideoViewObjectFit
+                                                  .RTCVideoViewObjectFitContain,
+                                            )
+                                          : const Center(
+                                              child: CircularProgressIndicator(
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (_remoteControlEnabled) ...[
+                        const SizedBox(height: 20),
+                        Card(
+                          elevation: 3,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(16),
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [Colors.green.shade50, Colors.white],
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(20.0),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.all(8),
+                                        decoration: BoxDecoration(
+                                          color: Colors.green.shade100,
+                                          borderRadius: BorderRadius.circular(8),
+                                        ),
+                                        child: const Icon(
+                                          Icons.gamepad,
+                                          color: Colors.green,
+                                          size: 24,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      const Text(
+                                        'Remote Control Active',
+                                        style: TextStyle(
+                                          fontSize: 20,
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.green,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 16),
+                                  ...[
+                                    '• Click: Click anywhere on the video to simulate a tap',
+                                    '• Drag: Click and drag to simulate swipe gestures',
+                                    '• Scroll: Use mouse wheel to scroll on the remote device',
+                                    '• Right-click: Simulates a long press',
+                                  ].map(
+                                    (text) => Padding(
+                                      padding: const EdgeInsets.only(bottom: 8),
+                                      child: Row(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            '•',
+                                            style: TextStyle(
+                                              color: Colors.green.shade700,
+                                              fontSize: 16,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              text,
+                                              style: TextStyle(
+                                                color: Colors.grey.shade700,
+                                                fontSize: 14,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ],
+                ),
+              );
+            }
+          },
         ),
       ),
     );
