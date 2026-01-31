@@ -66,13 +66,129 @@ class TouchAccessibilityService : AccessibilityService() {
         }
     }
     
+    private val lastClickTimes = mutableMapOf<String, Long>()
+    private val CLICK_COOLDOWN_MS = 2000L // 2 seconds between clicks for same text
+
+    // Global pause to prevent loops after successful action
+    private var automationPausedUntil = 0L
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // We don't need to handle events, just use the service for touch injection
-        try {
-            // Keep this empty but safe
-        } catch (e: Exception) {
-            Log.e(TAG, "Error in onAccessibilityEvent: ${e.message}")
+        if (event == null) return
+        
+        // Check for global pause
+        if (System.currentTimeMillis() < automationPausedUntil) {
+            return
         }
+        
+        // Listen for Window State Changes (Dialogs appearing)
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || 
+            event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            
+            val rootNode = rootInActiveWindow ?: return
+            
+            // SECURITY: Only automate clicks on System UI or Permission Controller packages
+            // This prevents clicking "Start" on unrelated apps (like WhatsApp, or our own app's UI)
+            val pkgName = rootNode.packageName?.toString() ?: ""
+            if (!pkgName.contains("com.android.systemui", ignoreCase = true) && 
+                !pkgName.contains("permission", ignoreCase = true) &&
+                !pkgName.contains("android", ignoreCase = true)) {
+                
+                // Allow our own app for debugging or specific in-app dialogs if needed, 
+                // but for now, STRICTLY system dialogs only.
+                // Log.v(TAG, "Ignoring event from non-system package: $pkgName")
+                return 
+            }
+            
+            Log.d(TAG, "Processing event from system package: $pkgName")
+            
+            // 1. Handle Android 15 Dropdown (Open dropdown if "A single app" is selected)
+            debouncedClick(rootNode, "A single app")
+
+            // 2. Handle "Entire screen" selection 
+            debouncedClick(rootNode, "Entire screen")
+            
+            // 3. Handle "Start now" / "Share" button (and variants)
+            // If any of these work, we PAUSE automation to prevent loops
+            if (debouncedClick(rootNode, "Start now") ||
+                debouncedClick(rootNode, "Share screen") || // Common on Pixel/Samsung
+                debouncedClick(rootNode, "START NOW") ||
+                debouncedClick(rootNode, "Start")) { // Some AOSP builds
+                
+                 Log.d(TAG, "✓ Start action clicked. Pausing automation for 10s.")
+                 automationPausedUntil = System.currentTimeMillis() + 10000L
+            }
+        }
+    }
+
+    private fun debouncedClick(rootNode: AccessibilityNodeInfo, text: String): Boolean {
+        val currentTime = System.currentTimeMillis()
+        val lastTime = lastClickTimes[text] ?: 0L
+        
+        // Cooldown check 
+        if (currentTime - lastTime < CLICK_COOLDOWN_MS) {
+            return false
+        }
+
+        val nodes = rootNode.findAccessibilityNodeInfosByText(text)
+        if (nodes.isNotEmpty()) {
+            var actionSuccess = false
+            
+            // Iterate through ALL matching nodes to find the best candidate
+            for (node in nodes) {
+                if (actionSuccess) break // Already clicked one, just finish loop to recycle
+                
+                // Safety check: Don't click "Stop sharing" when looking for "Start" or "Share"
+                val nodeText = node.text?.toString() ?: ""
+                if (nodeText.contains("Stop", ignoreCase = true)) {
+                    continue
+                }
+                
+                // Check if node is usable (enabled and clickable)
+                if (node.isEnabled && node.isClickable) {
+                   Log.d(TAG, "✓ Clickable node found: '$text'")
+                   val clicked = node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                   if (clicked) {
+                       Log.d(TAG, "✓ Action dispatched to: '$text'")
+                       lastClickTimes[text] = currentTime
+                       actionSuccess = true
+                   }
+                }
+                
+                // Try parents if node itself isn't clickable and we haven't succeeded yet
+                if (!actionSuccess) {
+                    var parent = node.parent
+                    val maxDepth = 5 
+                    var depth = 0
+                    while (parent != null && depth < maxDepth) {
+                        if (parent.isEnabled && parent.isClickable) {
+                            Log.d(TAG, "✓ Clickable parent found for: '$text'")
+                            val clicked = parent.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                             if (clicked) {
+                               Log.d(TAG, "✓ Action dispatched to parent of: '$text'")
+                               lastClickTimes[text] = currentTime
+                               actionSuccess = true
+
+                               break // Break parent loop
+                            }
+                        }
+                        parent = parent.parent
+                        depth++
+                    }
+                }
+            }
+            
+            // Clean up nodes after use (CRITICAL: Must be done even if success)
+            for (node in nodes) {
+                try { node.recycle() } catch (e: Exception) {}
+            }
+            
+            return actionSuccess
+        }
+        return false
+    }
+
+    private fun findAndClickNodeByText(node: AccessibilityNodeInfo, text: String) {
+        // This method is now replaced by debouncedClick above
     }
     
     override fun onInterrupt() {

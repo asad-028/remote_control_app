@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'dart:async';
+import 'package:firebase_core/firebase_core.dart';
 import 'home_screen.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -35,10 +36,22 @@ class _SplashScreenState extends State<SplashScreen>
     );
 
     _controller.forward();
+    
+    _initializeServices();
+  }
 
-    Timer(const Duration(seconds: 2), () {
-      if (mounted) {
-        Navigator.of(context).pushReplacement(
+  Future<void> _initializeServices() async {
+     // Wait for at least 2 seconds for the animation
+    final animationWait = Future.delayed(const Duration(seconds: 2));
+    
+    // Initialize Firebase
+    final firebaseInit = _initFirebase();
+    
+    // Wait for both
+    await Future.wait([animationWait, firebaseInit]);
+    
+    if (mounted) {
+       Navigator.of(context).pushReplacement(
           PageRouteBuilder(
             pageBuilder: (context, animation, secondaryAnimation) =>
                 const HomeScreen(),
@@ -48,8 +61,22 @@ class _SplashScreenState extends State<SplashScreen>
             transitionDuration: const Duration(milliseconds: 500),
           ),
         );
+    }
+  }
+  
+  Future<void> _initFirebase() async {
+    try {
+      // Check if already initialized to avoid errors on hot reload/restart
+      if (Firebase.apps.isEmpty) {
+        // Needs import for DefaultFirebaseOptions if used
+        // Assuming implicit config for Android usually, but good to be safe.
+        // For this specific codebase, main.dart used DefaultFirebaseOptions for web.
+        // We'll try generic first.
+        await Firebase.initializeApp(); 
       }
-    });
+    } catch (e) {
+      print('Firebase initialization error in SplashScreen: $e');
+    }
   }
 
   @override

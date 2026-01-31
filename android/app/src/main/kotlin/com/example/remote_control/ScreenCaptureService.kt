@@ -23,6 +23,9 @@ class ScreenCaptureService : Service() {
         createNotificationChannel()
     }
     
+    // Track promotion state to prevent accidental demotion
+    private var isPromoted = false
+
     /**
      * Call this specifically when permission is known granted, e.g. from onActivityResult.
      * This forces the service to upgrade to mediaProjection type immediately.
@@ -34,6 +37,7 @@ class ScreenCaptureService : Service() {
                  val notification = createNotification()
                  val type = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
                  androidx.core.app.ServiceCompat.startForeground(this, 1, notification, type)
+                 isPromoted = true // Mark as promoted
                  android.util.Log.i("ScreenCaptureService", "SUCCESS: Service promoted to MEDIA_PROJECTION type")
              } else {
                  android.util.Log.d("ScreenCaptureService", "Legacy SDK (<29), no special type needed")
@@ -47,7 +51,7 @@ class ScreenCaptureService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
             val action = intent?.action
-            android.util.Log.d("ScreenCaptureService", "onStartCommand: action=$action, SDK=${Build.VERSION.SDK_INT}")
+            android.util.Log.d("ScreenCaptureService", "onStartCommand: action=$action, SDK=${Build.VERSION.SDK_INT}, isPromoted=$isPromoted")
             
             if (action == ACTION_PROMOTE) {
                 enableMediaProjectionForeground()
@@ -59,8 +63,15 @@ class ScreenCaptureService : Service() {
             // Start as a regular foreground service first to satisfy OS requirements
             if (Build.VERSION.SDK_INT >= 29) {
                  try {
-                     startForeground(1, notification)
-                     android.util.Log.d("ScreenCaptureService", "Foreground service started (initial)")
+                     if (isPromoted) {
+                         // PRESERVE THE TYPE if already promoted!
+                         val type = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                         androidx.core.app.ServiceCompat.startForeground(this, 1, notification, type)
+                         android.util.Log.d("ScreenCaptureService", "Foreground service started (preserved MEDIA_PROJECTION)")
+                     } else {
+                         startForeground(1, notification)
+                         android.util.Log.d("ScreenCaptureService", "Foreground service started (initial/generic)")
+                     }
                  } catch (e: Exception) {
                      android.util.Log.e("ScreenCaptureService", "Failed to start initial foreground service: ${e.message}", e)
                  }
@@ -86,6 +97,10 @@ class ScreenCaptureService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
+        android.util.Log.d("ScreenCaptureService", "onTaskRemoved: App swiped away. Stopping service.")
+        
+        // Stop the service immediately when the app is killed
+        stopForeground(true)
         stopSelf()
     }
 
