@@ -40,111 +40,39 @@ class _ViewerScreenState extends State<ViewerScreen> {
           _connectionTimeout?.cancel();
           _connectionTimeout = null;
 
-          // Ensure renderer is initialized
-          if (_remoteRenderer == null) {
-            print('[VIEWER] Initializing renderer...');
-            await _initRenderer();
+      // Ensure renderer is initialized
+      if (_remoteRenderer == null) {
+        print('[VIEWER] Initializing renderer...');
+        await _initRenderer();
+      }
+
+      // Set the renderer srcObject
+      if (_remoteRenderer != null && mounted) {
+        try {
+          if (_remoteRenderer!.srcObject?.id != stream.id) {
+            _remoteRenderer!.srcObject = stream;
           }
+          
+          if (mounted) {
+            setState(() {
+              _remoteStream = stream;
+              _isConnected = true;
+              _isConnecting = false;
+            });
+            print('[VIEWER] Remote stream attached successfully');
 
-          // Minimal delay for stream to be ready
-          await Future.delayed(const Duration(milliseconds: 100));
-
-          // Set the renderer srcObject
-          if (_remoteRenderer != null && mounted) {
-            try {
-              if (_remoteRenderer!.srcObject != null &&
-                  _remoteRenderer!.srcObject?.id != stream.id) {
-                print(
-                  '[VIEWER] Clearing old srcObject before setting new stream',
-                );
-                _remoteRenderer!.srcObject = null;
-              }
-
-              print('[VIEWER] Setting remote renderer srcObject');
-              _remoteRenderer!.srcObject = stream;
-              // Minimal delay for renderer to initialize
-              await Future.delayed(const Duration(milliseconds: 100));
-              if (mounted) {
-                setState(() {
-                  _remoteStream = stream;
-                  _isConnected = true;
-                  _isConnecting = false;
-                });
-                print(
-                  '[VIEWER] Remote stream set successfully - Connection established!',
-                );
-
-                // Update status to connected
-                if (_connectionIdController.text.isNotEmpty) {
-                  await FirebaseSignalingService.updateStatus(
-                    _connectionIdController.text.trim().toUpperCase(),
-                    'connected',
-                  );
-                }
-
-                // Show success message
-                if (mounted) {
-                  ErrorHandler.showSuccess(context, 'Connected successfully!');
-                }
-              }
-            } catch (e) {
-              print('[VIEWER] Error setting remote renderer: $e');
-              // Try to reinitialize renderer
-              try {
-                await _remoteRenderer!.dispose();
-              } catch (_) {}
-              await _initRenderer();
-              if (mounted && _remoteRenderer != null) {
-                _remoteRenderer!.srcObject = stream;
-                await Future.delayed(const Duration(milliseconds: 100));
-                if (mounted) {
-                  setState(() {
-                    _remoteStream = stream;
-                    _isConnected = true;
-                    _isConnecting = false;
-                  });
-                  // Update status to connected
-                  if (_connectionIdController.text.isNotEmpty) {
-                    await FirebaseSignalingService.updateStatus(
-                      _connectionIdController.text.trim().toUpperCase(),
-                      'connected',
-                    );
-                  }
-                  if (mounted) {
-                    ErrorHandler.showSuccess(
-                      context,
-                      'Connected successfully!',
-                    );
-                  }
-                }
-              }
-            }
-          } else {
-            // Renderer not ready, initialize it
-            print('[VIEWER] Renderer not ready, initializing...');
-            await _initRenderer();
-            if (mounted && _remoteRenderer != null) {
-              _remoteRenderer!.srcObject = stream;
-              await Future.delayed(const Duration(milliseconds: 100));
-              if (mounted) {
-                setState(() {
-                  _remoteStream = stream;
-                  _isConnected = true;
-                  _isConnecting = false;
-                });
-                // Update status to connected
-                if (_connectionIdController.text.isNotEmpty) {
-                  await FirebaseSignalingService.updateStatus(
-                    _connectionIdController.text.trim().toUpperCase(),
-                    'connected',
-                  );
-                }
-                if (mounted) {
-                  ErrorHandler.showSuccess(context, 'Connected successfully!');
-                }
-              }
+            // Update status to connected
+            if (_connectionIdController.text.isNotEmpty) {
+              await FirebaseSignalingService.updateStatus(
+                _connectionIdController.text.trim().toUpperCase(),
+                'connected',
+              );
             }
           }
+        } catch (e) {
+          print('[VIEWER] Error setting remote renderer: $e');
+        }
+      }
         }
       },
       onConnectionStateChange: (state) {

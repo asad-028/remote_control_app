@@ -187,7 +187,7 @@ class FirebaseSignalingService {
     StreamSubscription? remoteControlSubscription;
     StreamSubscription? statusSubscription;
     
-    // Listen for offer changes AND check initial value
+    // Listen for offer changes
     offerSubscription = connectionRef.child('offer').onValue.listen((event) {
       final data = event.snapshot.value;
       print('[Firebase] Offer event received: ${data != null ? 'has data' : 'null'}');
@@ -200,29 +200,10 @@ class FirebaseSignalingService {
             'type': data['type'] as String,
           },
         });
-      } else {
-        print('[Firebase] Offer data is null or not a Map');
       }
     });
     
-    // Also check if offer already exists when listener starts
-    connectionRef.child('offer').once().then((event) {
-      final data = event.snapshot.value;
-      if (data != null && data is Map) {
-        print('[Firebase] Found existing offer, sending to listener');
-        controller.add({
-          'type': 'offer',
-          'data': {
-            'sdp': data['sdp'] as String,
-            'type': data['type'] as String,
-          },
-        });
-      }
-    }).catchError((e) {
-      print('[Firebase] Error checking existing offer: $e');
-    });
-    
-    // Listen for answer changes AND check initial value
+    // Listen for answer changes
     answerSubscription = connectionRef.child('answer').onValue.listen((event) {
       final data = event.snapshot.value;
       print('[Firebase] Answer event received: ${data != null ? 'has data' : 'null'}');
@@ -236,23 +217,6 @@ class FirebaseSignalingService {
           },
         });
       }
-    });
-    
-    // Also check if answer already exists when listener starts
-    connectionRef.child('answer').once().then((event) {
-      final data = event.snapshot.value;
-      if (data != null && data is Map) {
-        print('[Firebase] Found existing answer, sending to listener');
-        controller.add({
-          'type': 'answer',
-          'data': {
-            'sdp': data['sdp'] as String,
-            'type': data['type'] as String,
-          },
-        });
-      }
-    }).catchError((e) {
-      print('[Firebase] Error checking existing answer: $e');
     });
     
     // Listen for ICE candidates
@@ -270,29 +234,6 @@ class FirebaseSignalingService {
           },
         });
       }
-    });
-    
-    // Also get existing ICE candidates when listener starts
-    connectionRef.child('iceCandidates').once().then((event) {
-      final data = event.snapshot.value;
-      if (data != null && data is Map) {
-        print('[Firebase] Found existing ICE candidates, sending to listener');
-        data.forEach((key, value) {
-          if (value is Map) {
-            controller.add({
-              'type': 'ice',
-              'data': {
-                'candidate': value['candidate'] as String,
-                'sdpMid': value['sdpMid'] as String?,
-                'sdpMLineIndex': value['sdpMLineIndex'] as int?,
-                'role': value['role'] as String?, // Pass role
-              },
-            });
-          }
-        });
-      }
-    }).catchError((e) {
-      print('[Firebase] Error checking existing ICE candidates: $e');
     });
     
     // Listen for remote control changes

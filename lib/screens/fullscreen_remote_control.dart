@@ -140,8 +140,12 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl>
     double relativeY;
 
     if (videoWidth != null && videoHeight != null && videoWidth > 0 && videoHeight > 0) {
+      final padding = MediaQuery.of(context).padding;
+      final viewableWidth = screenSize.width - padding.left - padding.right;
+      final viewableHeight = screenSize.height - padding.top - padding.bottom;
+
       final videoAspectRatio = videoWidth / videoHeight;
-      final containerAspectRatio = screenSize.width / screenSize.height;
+      final containerAspectRatio = viewableWidth / viewableHeight;
 
       double displayWidth;
       double displayHeight;
@@ -150,16 +154,16 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl>
 
       if (videoAspectRatio > containerAspectRatio) {
         // Video is wider than container: Fit Width, black bars on Top/Bottom
-        displayWidth = screenSize.width;
-        displayHeight = screenSize.width / videoAspectRatio;
-        leftOffset = 0;
-        topOffset = (screenSize.height - displayHeight) / 2;
+        displayWidth = viewableWidth;
+        displayHeight = viewableWidth / videoAspectRatio;
+        leftOffset = padding.left;
+        topOffset = padding.top + (viewableHeight - displayHeight) / 2;
       } else {
         // Video is taller than container: Fit Height, black bars on Left/Right
-        displayHeight = screenSize.height;
-        displayWidth = screenSize.height * videoAspectRatio;
-        topOffset = 0;
-        leftOffset = (screenSize.width - displayWidth) / 2;
+        displayHeight = viewableHeight;
+        displayWidth = viewableHeight * videoAspectRatio;
+        topOffset = padding.top;
+        leftOffset = padding.left + (viewableWidth - displayWidth) / 2;
       }
 
       // Check if tap is inside the video area
@@ -257,17 +261,23 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl>
     double topOffset = 0;
 
     if (videoWidth != null && videoHeight != null && videoWidth > 0 && videoHeight > 0) {
+      final padding = MediaQuery.of(context).padding;
+      final viewableWidth = screenSize.width - padding.left - padding.right;
+      final viewableHeight = screenSize.height - padding.top - padding.bottom;
+
       final videoAspectRatio = videoWidth / videoHeight;
-      final containerAspectRatio = screenSize.width / screenSize.height;
+      final containerAspectRatio = viewableWidth / viewableHeight;
 
       if (videoAspectRatio > containerAspectRatio) {
-        displayWidth = screenSize.width;
-        displayHeight = screenSize.width / videoAspectRatio;
-        topOffset = (screenSize.height - displayHeight) / 2;
+        displayWidth = viewableWidth;
+        displayHeight = viewableWidth / videoAspectRatio;
+        leftOffset = padding.left;
+        topOffset = padding.top + (viewableHeight - displayHeight) / 2;
       } else {
-        displayHeight = screenSize.height;
-        displayWidth = screenSize.height * videoAspectRatio;
-        leftOffset = (screenSize.width - displayWidth) / 2;
+        displayHeight = viewableHeight;
+        displayWidth = viewableHeight * videoAspectRatio;
+        topOffset = padding.top;
+        leftOffset = padding.left + (viewableWidth - displayWidth) / 2;
       }
     }
 
@@ -356,12 +366,14 @@ class _FullscreenRemoteControlState extends State<FullscreenRemoteControl>
                 child: IgnorePointer(
                   child: Container(
                     color: Colors.black,
-                    child: Center(
-                      child: RTCVideoView(
-                        widget.renderer,
-                        mirror: false,
-                        objectFit:
-                            RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
+                    child: SafeArea(
+                      child: Center(
+                        child: RTCVideoView(
+                          widget.renderer,
+                          mirror: false,
+                          objectFit:
+                              RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
+                        ),
                       ),
                     ),
                   ),

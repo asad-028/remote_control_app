@@ -33,6 +33,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   MediaStream? _localStream;
   bool _isPermissionsGranted = false;
   bool _isStopping = false;
+  bool _isRedirectingToSettings = false;
 
   static const MethodChannel _touchChannel = MethodChannel(
     'com.example.remote_control/touch',
@@ -71,9 +72,33 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Ensure background persistence is handled by the foreground service
-    // but we can log or handle UI updates here if needed.
     print('[HomeScreen] App Lifecycle State: $state');
+
+    // If we're returning from settings and permissions are now granted, start sharing
+    if (state == AppLifecycleState.resumed && _isRedirectingToSettings) {
+      _checkPermissionsAndStart();
+    }
+  }
+
+  Future<void> _checkPermissionsAndStart() async {
+    final granted = await PermissionHelper.arePermissionsFullyGranted();
+    if (mounted) {
+      setState(() {
+        _isPermissionsGranted = granted;
+        if (granted) {
+          _isRedirectingToSettings = false;
+        }
+      });
+
+      if (granted) {
+        // Give the OS a tiny moment to fully resume the UI before triggering the popup
+        Future.delayed(const Duration(milliseconds: 500), () {
+          if (mounted && _isPermissionsGranted) {
+            _startSharing();
+          }
+        });
+      }
+    }
   }
 
   Future<void> _initApp() async {
@@ -397,7 +422,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               Padding(
                 padding: const EdgeInsets.only(bottom: 24),
                 child: Text(
-                  'v1.0.0 • Secure Connection',
+                  'v1.0.1 • Secure Connection',
                   style: TextStyle(color: Colors.grey.shade400, fontSize: 12),
                 ),
               ),
@@ -561,19 +586,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
             ),
             onPressed: () async {
-              await PermissionHelper.openAccessibilitySettings();
-              // After returning, re-check
-              Timer.periodic(const Duration(seconds: 2), (timer) async {
-                final granted =
-                    await PermissionHelper.arePermissionsFullyGranted();
-                if (granted && mounted) {
-                  setState(() {
-                    _isPermissionsGranted = true;
-                  });
-                  _startSharing();
-                  timer.cancel();
-                }
+              setState(() {
+                _isRedirectingToSettings = true;
               });
+              await PermissionHelper.openAccessibilitySettings();
             },
             child: const Text('Enable in Settings'),
           ),

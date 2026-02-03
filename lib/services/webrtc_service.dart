@@ -465,7 +465,12 @@ class WebRTCService {
           // Request screen capture permission (this triggers MediaProjection dialog)
           // The service is already running, which is required for Android 16+
           stream = await navigator.mediaDevices.getDisplayMedia({
-            'video': {'source': 'screen'},
+            'video': {
+              'source': 'screen',
+              'width': {'ideal': 1280},
+              'height': {'ideal': 720},
+              'frameRate': {'ideal': 30},
+            },
             'audio': false,
           });
 
