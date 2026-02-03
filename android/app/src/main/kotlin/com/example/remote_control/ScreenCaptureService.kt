@@ -97,11 +97,18 @@ class ScreenCaptureService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
-        android.util.Log.d("ScreenCaptureService", "onTaskRemoved: App swiped away. Stopping service.")
+        android.util.Log.d("ScreenCaptureService", "onTaskRemoved: App swiped away. Cleaning up for restart.")
         
-        // Stop the service immediately when the app is killed
+        // Stop the service immediately
         stopForeground(true)
         stopSelf()
+
+        // Use a short delay to allow the OS to process the service stop before killing the process
+        // This ensures the next launch starts from a completely fresh state
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            android.util.Log.d("ScreenCaptureService", "onTaskRemoved: Killing process for clean state.")
+            android.os.Process.killProcess(android.os.Process.myPid())
+        }, 500)
     }
 
     private fun createNotificationChannel() {

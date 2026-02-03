@@ -477,22 +477,46 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ],
           ),
           const SizedBox(height: 12),
-          GestureDetector(
-            onLongPress: () {
-              Clipboard.setData(ClipboardData(text: _connectionId!));
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('ID copied to clipboard')),
-              );
-            },
-            child: Text(
-              _connectionId!,
-              style: const TextStyle(
-                fontSize: 36,
-                fontWeight: FontWeight.w900,
-                color: Colors.blue,
-                letterSpacing: 4,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    _connectionId!,
+                    style: const TextStyle(
+                      fontSize: 32, // Slightly reduced base size
+                      fontWeight: FontWeight.w900,
+                      color: Colors.blue,
+                      letterSpacing: 4,
+                    ),
+                  ),
+                ),
               ),
-            ),
+              const SizedBox(width: 4),
+              IconButton(
+                icon: const Icon(
+                  Icons.copy_rounded,
+                  color: Colors.blue,
+                  size: 24,
+                ),
+                tooltip: 'Copy ID',
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: _connectionId!));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('ID copied to clipboard'),
+                      behavior: SnackBarBehavior.floating,
+                      backgroundColor: Colors.green,
+                      duration: Duration(seconds: 2),
+                    ),
+                  );
+                  HapticFeedback.lightImpact();
+                },
+              ),
+            ],
           ),
           const SizedBox(height: 8),
           const Text(
