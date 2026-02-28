@@ -9,7 +9,7 @@ plugins {
 android {
     namespace = "com.example.remote_control"
     compileSdk = 36
-    ndkVersion = "27.0.12077973"
+    ndkVersion = "28.2.13676358" // "27.0.12077973" // 👈 force correct NDK version
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
